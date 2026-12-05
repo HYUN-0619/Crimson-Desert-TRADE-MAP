@@ -100,6 +100,8 @@ td:first-child{white-space:nowrap}
 .route-options .rbar,.route-options .route-help{margin:10px 0 0}
 .route-results-head{display:flex;justify-content:space-between;gap:8px;align-items:end;margin:14px 0 10px}
 .route-results-head h3{margin:0;font-size:14px}
+.route-results-actions{display:flex;flex-wrap:wrap;align-items:end;justify-content:flex-end;gap:6px;min-width:0}
+.route-results-actions button{white-space:nowrap;font-size:12px}
 #routes{display:grid;gap:8px}
 .route-result{min-width:0;overflow:hidden;border:1px solid var(--line);border-radius:9px;background:var(--panel2)}
 .route-result:has(.route-select[aria-expanded="true"]){border-color:var(--accent)}
@@ -218,7 +220,10 @@ ul.notes li+li{margin-top:4px}
         </details>
         <div class="route-results-head">
           <h3>추천 경로 <span id="routeCount" class="muted"></span></h3>
-          <label>정렬 <select id="rSort"><option value="perkm">km당 수익</option><option value="profit">총수익</option><option value="roi">투자 대비 수익률</option></select></label>
+          <div class="route-results-actions">
+            <button id="rReset" type="button">경로 초기화</button>
+            <label>정렬 <select id="rSort"><option value="perkm">km당 수익</option><option value="profit">총수익</option><option value="roi">투자 대비 수익률</option></select></label>
+          </div>
         </div>
         <div id="routes"></div>
       </section>
@@ -1354,6 +1359,11 @@ function fillRouteEndpoints() {
 }
 fillRouteEndpoints();
 ["rFrom", "rTo"].forEach(id => $(id).addEventListener("change", routeEndpointsChanged));
+$("rReset").addEventListener("click", () => {
+  $("rFrom").value = "-1";
+  $("rTo").value = "-1";
+  routeEndpointsChanged();
+});
 ["rDet", "rMoney", "rCap", "rDist", "rSort", "rStops", "rReg", "rItem", "rTop", "rRound", "rWorst"].forEach(id => $(id).addEventListener("change", renderRoutes));
 renderRoyalRows();
 $("rRoad").addEventListener("change", () => { drawMap(); renderAll(); });

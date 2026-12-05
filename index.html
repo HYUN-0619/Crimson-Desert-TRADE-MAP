@@ -249,7 +249,8 @@ const ST = D.stores, IT = D.items;
 // DLC shop locations from the in-game scene placement records.
 ST.push(
   {id: "Shop_Trader_Satyros", t: "sea", n: "Ocean_SatyrosTrade", r: "ocean", x: -11666.64, z: -15591.20, s: [], b: []},
-  {id: "Shop_Trader_Samora", t: "sea", n: "Ocean_SamoraTrade", r: "ocean", x: 3373.23, z: -5999.78, s: [], b: []}
+  {id: "Shop_Trader_Samora", t: "sea", n: "Ocean_SamoraTrade", r: "ocean", x: 3373.23, z: -5999.78, s: [], b: []},
+  {id: "Shop_Trader_Xamaca", t: "sea", n: "Ocean_XamacaTrade", r: "ocean", x: -8415.57, z: -15499.87, s: [], b: []}
 );
 const DEF = {ox: 32436, oy: 13654, sc: 1.665}; // fitted: faction-node bitmap -> world (25 m residual), then its coastline -> world-map land layer
 const st = {item: -1, sel: -1, tab: "n", memo: {}, px: {}, hold: [], cal: false, ...DEF}; // px: prices the player saw in game, keyed store|s or b|item
@@ -270,6 +271,7 @@ const sv = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); 
 const PLACE_KO = {
   "Ocean_SatyrosTrade": "사티로스 섬 무역소",
   "Ocean_SamoraTrade": "사모라 섬 무역소",
+  "Ocean_XamacaTrade": "샤마카 섬 무역소",
   "Cal_CalphadeLoggingCamp": "칼페이드 벌목장",
   "Cal_CalphadeNorthDepot": "칼페이드 북부 보급창",
   "Cal_CalphadeNorthGate": "칼페이드 북문",

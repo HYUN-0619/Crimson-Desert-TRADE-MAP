@@ -567,11 +567,11 @@ function drawNames(svg) {
     "text-anchor": "middle", fill: "#2e5561", "fill-opacity": o, "pointer-events": "none"}, str);
   for (const pre in REGION) { const g = groups[pre]; if (!g || g.length < 3) continue;
     svg.append(name(med(g.map(s => px(s.x))), med(g.map(s => py(s.z))) - 50, REGION[pre], 92, 0.5)); }
-  if (vb.w > 1800) return; // building pictures and small names only once zoomed in
+  if (vb.w > 1800) return; // building pictures only at closer zoom levels
   for (const n in nodes) { const g = nodes[n], x = med(g.map(s => px(s.x))), y = med(g.map(s => py(s.z))), k = (D.icn || {})[n];
     if (k) { const [w, h, src] = D.ic[k], f = 60 / Math.max(w, h); // game world-map building picture (mapicons.py)
       const im = sv("image", {x: x - w * f / 2, y: y - h * f - 4, width: w * f, height: h * f, opacity: 1, "pointer-events": "none"}); im.setAttribute("href", src); svg.append(im); }
-    if (vb.w <= 1300 && (!PLACE_KO[n] || st.item >= 0)) svg.append(name(x, y + 22, place({n}).toUpperCase(), 9, 0.8)); }
+  }
 }
 function drawNavigationLine(svg) {
   const from = +$("rFrom").value, to = +$("rTo").value;
@@ -639,26 +639,81 @@ function drawMap() {
   const rank = s => it < 0 ? 0 : entry(s, "s", it) ? 2 : entry(s, "b", it) ? 1 : 0;
   ST.map((s, i) => [s, i]).filter(p => p[0].x != null).sort((a, b) => rank(a[0]) - rank(b[0])).forEach(([s, i]) => {
     const cx = px(s.x), cy = py(s.z), r = rank(s), on = i === st.sel;
-    const g = sv("g", {tabindex: 0, role: "button", "aria-label": label(i) + " 상인", style: "cursor:pointer"});
+    const g = sv("g", {tabindex: 0, role: "button", "data-store-pin": i, "aria-label": label(i) + " 상인", style: "cursor:pointer"});
     if (on) g.append(sv("circle", {cx, cy, r: 11 * K, fill: "none", stroke: "var(--mark)", "stroke-width": 4 * K}));
     if (r === 2) g.append(sv("circle", {cx, cy, r: 7 * K, fill: "#2466c9", stroke: HALO, "stroke-width": 2 * K}));
     else if (r === 1) g.append(sv("rect", {x: cx - 6 * K, y: cy - 6 * K, width: 12 * K, height: 12 * K, fill: "#c9571c", stroke: HALO, "stroke-width": 2 * K}));
     else if (s.t === "sea") g.append(sv("rect", {x: cx - 5.5 * K, y: cy - 5.5 * K, width: 11 * K, height: 11 * K, rx: 1.5 * K, transform: `rotate(45 ${cx} ${cy})`, fill: "#087e91", stroke: HALO, "stroke-width": 1.5 * K}));
     else g.append(sv("circle", {cx, cy, r: (it < 0 ? 5 : 3.5) * K * (s.t === "s" ? 1 : 1.6), fill: s.t === "r" ? "#b8860b" : INK, "fill-opacity": it < 0 ? 0.85 : 0.4, stroke: HALO, "stroke-width": K}));
     g.append(sv("circle", {cx, cy, r: 12 * K, fill: "transparent"}));
-    if (r > 0 || it < 0 || on || s.t === "sea") {
-      const pinName = st.memo[s.id] || PLACE_KO[s.n] || s.id;
-      const size = s.t === "s" && !on && r === 0 ? 8.5 : 11;
-      g.append(text(cx + 8 * K, cy - 7 * K, pinName, size * K, r > 0 || on));
-    }
     g.addEventListener("click", () => { if (!st.cal) select(i, true); });
     g.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(i, true); } });
     svg.append(g);
   });
+  svg.append(sv("g", {id: "storeLabels", "pointer-events": "none", "aria-hidden": "true"}));
   drawNavigationEndpoints(svg);
   $("calval").textContent = `원점 ${Math.round(st.ox)}, ${Math.round(st.oy)} · 배율 ${st.sc.toFixed(2)}`;
   placeCard(); drawHover();
 }
+const labelMeasure = document.createElement("canvas").getContext("2d");
+if (labelMeasure) labelMeasure.font = '600 12px "IBM Plex Sans KR", "Malgun Gothic", sans-serif';
+
+function drawStoreLabels() {
+  const layer = $("storeLabels");
+  if (!layer) return;
+  layer.replaceChildren();
+
+  const primary = [st.pinHover, st.sel, +$("rFrom").value, +$("rTo").value];
+  const route = st.hover || st.line || [];
+  const detailed = vb.w <= 1500 && K <= 2.5;
+  const nearby = detailed ? LOC.slice().sort((a, b) => (ST[a].t === "s") - (ST[b].t === "s")) : [];
+  const order = new Set([...primary, ...route, ...nearby]);
+  const usedNames = new Set(), boxes = [];
+  const inView = (x,y) => x >= vb.x && y >= vb.y && x <= vb.x + vb.w && y <= vb.y + vb.h;
+  const intersects = (a,b) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+  const pins = detailed ? LOC.map(i => [px(ST[i].x), py(ST[i].z)]) : [];
+  for (const i of order) {
+    const s = ST[i];
+    if (s?.x == null) continue;
+    const x = px(s.x), y = py(s.z);
+    if (!inView(x,y)) continue;
+    const name = (st.memo[s.id] || place(s) || s.id).trim();
+    if (usedNames.has(name)) continue;
+    const strong = primary.includes(i) || route.includes(i);
+    const size = (strong ? 10 : 9) * K;
+    const width = Math.max(size, (labelMeasure ? labelMeasure.measureText(name).width / 12 : name.length) * size);
+    const positions = [
+      {x: x + 10 * K, y: y - 7 * K, anchor: "start"},
+      {x: x - 10 * K, y: y - 7 * K, anchor: "end"},
+      {x: x + 10 * K, y: y + 14 * K, anchor: "start"},
+      {x: x - 10 * K, y: y + 14 * K, anchor: "end"}
+    ];
+    for (const p of positions) {
+      const left = p.anchor === "end" ? p.x - width : p.x;
+      const b = {x0: left - 2 * K, x1: left + width + 2 * K, y0: p.y - size - 2 * K, y1: p.y + 3 * K};
+      if (!inView(b.x0,b.y0) || !inView(b.x1,b.y1) || boxes.some(other => intersects(b,other))) continue;
+      if (!strong && pins.some(([cx,cy]) => intersects(b,{x0: cx - 3 * K,x1: cx + 3 * K,y0: cy - 3 * K,y1: cy + 3 * K}))) continue;
+      const el = text(p.x,p.y,name,size,strong);
+      el.setAttribute("text-anchor",p.anchor);
+      el.dataset.storeLabel = i;
+      layer.append(el);
+      boxes.push(b);
+      usedNames.add(name);
+      break;
+    }
+  }
+}
+
+function previewStorePin(target) {
+  const pin = target instanceof Element ? target.closest("[data-store-pin]") : null;
+  const i = pin && $("map").contains(pin) ? +pin.dataset.storePin : -1;
+  if (st.pinHover === i) return;
+  st.pinHover = i;
+  drawStoreLabels();
+}
+$("map").addEventListener("pointerover", e => { if (e.pointerType === "mouse") previewStorePin(e.target); });
+$("map").addEventListener("pointerout", e => { if (e.pointerType === "mouse") previewStorePin(e.relatedTarget); });
+
 // hover preview: the route of the table row under the mouse, drawn in its own layer so moving over rows does not rebuild the map
 function cargoPreviewActive() {
   return Boolean(st.line && st.cargoRoute === st.line && !$("routeSec").hidden && !$("app").classList.contains("closed"));
@@ -668,6 +723,7 @@ function drawHover() {
   const svg = $("map");
   const cargoOnly = cargoPreviewActive();
   svg.querySelector("#routeLines")?.toggleAttribute("hidden", cargoOnly);
+  drawStoreLabels();
   let g = svg.querySelector("#hov");
   if (!g) { g = sv("g", {id: "hov", "pointer-events": "none"}); svg.append(g); }
   g.replaceChildren();

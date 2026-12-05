@@ -3,7 +3,7 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600&family=IBM+Plex+Sans+KR:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
-/* The map and trade panel share the viewport vertically. */
+/* Wide screens pair the map with the trade panel. */
 :root{
   --bg:#0e1014; --panel:#15181e; --panel2:#1d2129; --ink:#e9e6df; --ink2:#aaa69b; --ink3:#77746c; --line:#2a2e37;
   --accent:#e2b65a; --accent-bg:#3a2f14;
@@ -27,6 +27,11 @@ p{margin:0}
 .app{display:flex;flex-direction:column;height:100vh;height:100dvh;--panel-default:42%}
 .side{width:100%;height:clamp(min(220px,40%),var(--panel-height,var(--panel-default)),calc(100% - min(200px,40%) - 8px));flex:none;display:flex;flex-direction:column;min-height:0;background:var(--panel)}
 .split{flex:none;height:8px;cursor:row-resize;background:var(--line);touch-action:none}
+@media (min-width:1000px){
+  .app{flex-direction:row}
+  .side{width:clamp(360px,var(--panel-width,25%),min(60%,920px));height:100%}
+  .split{width:8px;height:auto;cursor:col-resize}
+}
 .split:hover,.split.on,.split:focus-visible{background:var(--accent)}
 .app.closed .split{display:none}
 .app.closed .side{display:none}
@@ -87,7 +92,34 @@ td.num,th.num{text-align:right;font-family:var(--mono);font-variant-numeric:tabu
 .rbar select,.rbar input[type=number]{width:100%}
 .rbar>.muted{grid-column:1/-1}
 td:first-child{white-space:nowrap}
-#routes td:nth-child(2){min-width:220px}
+.route-primary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.route-primary label,.route-results-head label{display:grid;gap:3px;color:var(--ink2);font-size:12px;min-width:0}
+.route-primary select{width:100%;text-overflow:ellipsis}
+.route-options{padding:9px 12px;margin-bottom:12px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.route-options summary,.route-help summary{font-size:13px;color:var(--ink2)}
+.route-options .rbar,.route-options .route-help{margin:10px 0 0}
+.route-results-head{display:flex;justify-content:space-between;gap:8px;align-items:end;margin:14px 0 10px}
+.route-results-head h3{margin:0;font-size:14px}
+#routes{display:grid;gap:8px}
+.route-result{min-width:0;overflow:hidden;border:1px solid var(--line);border-radius:9px;background:var(--panel2)}
+.route-result:has(.route-select[aria-expanded="true"]){border-color:var(--accent)}
+.route-select{display:grid;gap:8px;width:100%;padding:12px;text-align:left;background:transparent;border:0;border-radius:0}
+.route-select:hover{background:color-mix(in srgb,var(--accent) 7%,transparent)}
+.route-select:focus-visible{outline-offset:-3px}
+.route-title{display:flex;align-items:baseline;gap:8px;min-width:0}
+.route-rank{color:var(--accent);font:600 12px var(--mono);flex:none}
+.route-stops{font-size:14px;overflow-wrap:anywhere}
+.route-metrics,.route-secondary{display:flex;flex-wrap:wrap;gap:6px 14px}
+.route-metric{display:grid;gap:1px;color:var(--ink2);font-size:11px}
+.route-metric b{color:var(--ink);font:600 13px var(--mono)}
+.route-metric:first-child b{color:var(--accent)}
+.route-secondary,.route-empty{color:var(--ink2);font-size:12px}
+.route-empty{padding:10px 0}
+.route-detail{padding:0 12px 12px;border-top:1px solid var(--line);background:var(--panel)}
+@media (max-width:480px){
+  #routeSec{padding:12px}
+  .route-options .rbar{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 .card{position:absolute;z-index:2;width:min(250px,calc(100% - 16px));box-sizing:border-box;transform:translate(-50%,calc(-100% - 16px));background:var(--panel);border:1px solid var(--accent);border-radius:8px;padding:10px 12px;box-shadow:0 4px 16px rgba(0,0,0,.55);font-size:13px}
 .card.below{transform:translate(-50%,16px)}
 .card{max-height:calc(100% - 16px);overflow:auto}
@@ -99,8 +131,8 @@ td:first-child{white-space:nowrap}
 .help summary{font-size:13px;font-weight:500;color:var(--ink2)}
 .help{margin-bottom:10px}
 #holdDetail h3{font-size:14px;margin:14px 0 6px}
-#routeDetail h3{font-size:14px;margin:14px 0 6px}
-#routeDetail>button{margin-top:10px}
+.route-detail h3{font-size:14px;margin:12px 0 6px}
+.route-detail>button{margin-top:10px}
 @media (max-width:760px){
   .app{--panel-default:48%}
   .split{background:var(--panel2)}
@@ -161,27 +193,34 @@ ul.notes li+li{margin-top:4px}
     <div class="pane" id="pane">
       <section id="routeSec">
         <h2>가성비 루트 찾기</h2>
-        <details class="help"><summary>사용법</summary><p class="sub">한 곳에서 사서 다른 곳에 파는 조합을 계산해 순위를 매깁니다. "들르는 곳 수"를 늘리면 도착지에서 다시 사서 다음 곳에 파는 순회 루트를 찾습니다. 빈칸은 제한 없음입니다. 거리는 바다를 피해 도로를 따라간 길이이고, "길 따라간 거리"를 끄면 직선 거리로 바뀝니다. 지도의 루트 선도 그 길 모양으로 그려집니다. "지역"을 고르면 그 지역 안의 무역소만, "품목"을 고르면 그 품목만 싣는 루트를 찾습니다. 왕실 납품이 열리면 "왕실 납품 공고"에서 그 지역의 공고 품목과 한도를 고르세요. 납품지가 기준가의 8배로 사 주는 곳으로 계산에 들어갑니다. 도착지를 고르면 출발지에서 도착지로 가는 길에서 "허용 우회 거리" 안쪽으로 벗어나는 무역소를 최대 3곳까지 경유지로 넣고, 경유지에서 사고팔 품목까지 계산합니다. 이때 산 화물은 뒤의 어느 곳에서든 팔 수 있고, "들르는 곳 수"와 "출발지로 복귀"는 쓰지 않습니다. 줄을 누르면 실을 화물 목록이 나옵니다. 이 페이지의 모든 표는 머리글을 누르면 그 열로 정렬됩니다.</p></details>
-        <div class="bar rbar">
+        <div class="route-primary">
           <label>출발지 <select id="rFrom"></select></label>
           <label>도착지 <select id="rTo"></select></label>
-          <label>허용 우회 거리(km) <input id="rDet" type="number" min="0" step="0.5" inputmode="decimal" value="2"></label>
-          <label>자금 <input id="rMoney" type="number" min="0" step="1000" inputmode="numeric" placeholder="제한 없음"></label>
-          <label>적재 한도(개) <input id="rCap" type="number" min="0" step="10" inputmode="numeric" placeholder="제한 없음"></label>
-          <label>최대 총 거리(km) <input id="rDist" type="number" min="0" step="0.5" inputmode="decimal" placeholder="제한 없음"></label>
-          <label>정렬 <select id="rSort"><option value="perkm">km당 수익</option><option value="profit">총수익</option><option value="roi">투자 대비 수익률</option></select></label>
-          <label>들르는 곳 수 <select id="rStops"><option value="1">1곳 (한 구간)</option><option value="2">2곳</option><option value="3">3곳</option><option value="4">4곳</option><option value="5">5곳</option></select></label>
-          <label>지역 <select id="rReg"><option value="">전체</option></select></label>
-          <label>품목 <select id="rItem"><option value="-1">전체</option></select></label>
-          <label>지도에 표시 <select id="rTop"><option value="0">고른 루트만</option><option value="3">상위 3개</option><option value="5">상위 5개</option><option value="10">상위 10개</option></select></label>
-          <label><input id="rRound" type="checkbox"> 출발지로 복귀(돌아올 때도 싣기)</label>
-          <label><input id="rWorst" type="checkbox"> 최악 시세 기준</label>
-          <label><input id="rRoad" type="checkbox" checked> 길 따라간 거리</label>
-          <button id="pxClear" type="button" hidden></button>
         </div>
-        <div id="royalRows" class="bar rbar"></div>
-        <div class="scroll"><table id="routes"></table></div>
-        <div id="routeDetail"></div>
+        <details class="route-options">
+          <summary>상세 조건</summary>
+          <div class="bar rbar">
+            <label>허용 우회 거리(km) <input id="rDet" type="number" min="0" step="0.5" inputmode="decimal" value="2"></label>
+            <label>자금 <input id="rMoney" type="number" min="0" step="1000" inputmode="numeric" placeholder="제한 없음"></label>
+            <label>적재 한도(개) <input id="rCap" type="number" min="0" step="10" inputmode="numeric" placeholder="제한 없음"></label>
+            <label>최대 총 거리(km) <input id="rDist" type="number" min="0" step="0.5" inputmode="decimal" placeholder="제한 없음"></label>
+            <label>들르는 곳 수 <select id="rStops"><option value="1">1곳 (한 구간)</option><option value="2">2곳</option><option value="3">3곳</option><option value="4">4곳</option><option value="5">5곳</option></select></label>
+            <label>지역 <select id="rReg"><option value="">전체</option></select></label>
+            <label>품목 <select id="rItem"><option value="-1">전체</option></select></label>
+            <label>지도에 표시 <select id="rTop"><option value="0">고른 루트만</option><option value="3">상위 3개</option><option value="5">상위 5개</option><option value="10">상위 10개</option></select></label>
+            <label><input id="rRound" type="checkbox"> 출발지로 복귀(돌아올 때도 싣기)</label>
+            <label><input id="rWorst" type="checkbox"> 최악 시세 기준</label>
+            <label><input id="rRoad" type="checkbox" checked> 길 따라간 거리</label>
+            <button id="pxClear" type="button" hidden></button>
+          </div>
+          <div id="royalRows" class="bar rbar"></div>
+          <details class="route-help"><summary>사용법</summary><p class="sub">한 곳에서 사서 다른 곳에 파는 조합을 계산해 순위를 매깁니다. "들르는 곳 수"를 늘리면 도착지에서 다시 사서 다음 곳에 파는 순회 루트를 찾습니다. 빈칸은 제한 없음입니다. 거리는 바다를 피해 도로를 따라간 길이이고, "길 따라간 거리"를 끄면 직선 거리로 바뀝니다. 지도의 루트 선도 그 길 모양으로 그려집니다. "지역"을 고르면 그 지역 안의 무역소만, "품목"을 고르면 그 품목만 싣는 루트를 찾습니다. 왕실 납품이 열리면 "왕실 납품 공고"에서 그 지역의 공고 품목과 한도를 고르세요. 납품지가 기준가의 8배로 사 주는 곳으로 계산에 들어갑니다. 도착지를 고르면 출발지에서 도착지로 가는 길에서 "허용 우회 거리" 안쪽으로 벗어나는 무역소를 최대 3곳까지 경유지로 넣고, 경유지에서 사고팔 품목까지 계산합니다. 이때 산 화물은 뒤의 어느 곳에서든 팔 수 있고, "들르는 곳 수"와 "출발지로 복귀"는 쓰지 않습니다. 경로를 선택하면 실을 화물 목록이 나옵니다. 이 페이지의 모든 표는 머리글을 누르면 그 열로 정렬됩니다.</p></details>
+        </details>
+        <div class="route-results-head">
+          <h3>추천 경로 <span id="routeCount" class="muted"></span></h3>
+          <label>정렬 <select id="rSort"><option value="perkm">km당 수익</option><option value="profit">총수익</option><option value="roi">투자 대비 수익률</option></select></label>
+        </div>
+        <div id="routes"></div>
       </section>
       <section id="holdSec">
         <h2>보유 화물 팔 곳 찾기</h2>
@@ -624,7 +663,7 @@ function drawHover() {
     if (P.length > 1) g.append(text(cx - 26 * K, cy + 6 * K, String(k + 1), 16 * K, true)); });
 }
 const row = (path, ...cells) => { const tr = h("tr", {}, ...cells); tr._path = path; return tr; }; // a table row that previews its route on hover
-$("pane").addEventListener("mouseover", e => { const tr = e.target.closest("tr"), p = (tr && tr._path) || null; if (p !== st.hover) { st.hover = p; drawHover(); } });
+$("pane").addEventListener("mouseover", e => { const target = e.target.closest("[data-route-result]") || e.target.closest("tr"), p = target?._path || null; if (p !== st.hover) { st.hover = p; drawHover(); } });
 $("pane").addEventListener("mouseleave", () => { if (st.hover) { st.hover = null; drawHover(); } });
 
 // ---- calibration: drag the map to move the trader layer, buttons to spread or tighten it
@@ -892,27 +931,62 @@ function findRoutes() {
   }
   return rows.sort((a, b) => b[key] - a[key]).slice(0, 40);
 }
+const routeCards = new Map();
 function renderRoutes() {
-  const rows = findRoutes(), t = $("routes"), via = +$("rTo").value >= 0;
+  const rows = findRoutes(), list = $("routes"), via = +$("rTo").value >= 0;
+  const previous = st.line?.join(",");
+  const selected = previous == null ? null : rows.find(r => r.path.join(",") === previous);
+  st.line = selected?.path || null;
+  st.hover = null;
   $("rStops").disabled = $("rRound").disabled = via;
-  t.replaceChildren(h("tr", {}, h("th", {class: "num"}, "순위"), h("th", {}, via ? "출발지 → 경유지 → 도착지" : "출발지 → 도착지"), h("th", {class: "num"}, "수익"), via ? h("th", {class: "num"}, "직행 대비") : null, h("th", {class: "num"}, "필요 자금"), h("th", {class: "num"}, "거리"), h("th", {class: "num"}, "km당"), h("th", {class: "num"}, "수익률")));
-  const msg = s => t.append(h("tr", {}, h("td", {colspan: 8, class: "muted"}, s)));
+  $("routeCount").textContent = rows.length ? rows.length + "개" : "";
+  list.replaceChildren();
+  routeCards.clear();
+  const msg = s => list.append(h("p", {class: "route-empty"}, s));
   const seaEndpoint = [$("rFrom"), $("rTo")].some(menu => ST[+menu.value]?.t === "sea");
   if (seaEndpoint) msg("해상 무역소 거래 자료 확인 중 · 지도 점선은 출발지와 도착지를 잇는 직선입니다.");
   else if (!rows.length) msg(via ? (+$("rFrom").value < 0 ? "도착지를 쓰려면 출발지를 먼저 고르세요." : "출발지와 도착지가 같습니다.") : "조건에 맞는 루트가 없습니다. 자금이나 거리 제한을 늘리거나 들르는 곳 수를 줄여 보세요.");
   topR = rows.slice(0, +$("rTop").value);
-  rows.forEach((r, n) => t.append(row(r.path,
-    h("td", {class: "num"}, n < topR.length ? h("span", {class: "tag", style: `background:${TOPC[n]};color:#fff`}, String(n + 1)) : String(n + 1)),
-    h("td", {}, h("button", {class: "link", type: "button", onclick: () => showRoute(r)}, r.path.map((p, k) => k && p === r.path[0] ? "복귀" : label(p)).join(" → "))),
-    h("td", {class: "num pos"}, "+" + fmt(r.profit)), via ? h("td", {class: "num"}, r.direct ? "직행" : "+" + fmt(r.gain) + " / +" + km(r.extra)) : null,
-    h("td", {class: "num"}, fmt(r.cost)), h("td", {class: "num"}, km(r.len)),
-    h("td", {class: "num"}, fmt(r.perkm)), h("td", {class: "num"}, Math.round(r.roi * 100) + "%"))));
-  if (via && rows.length === 1) msg("이 길에는 들를 만한 경유지가 없습니다. 허용 우회 거리를 늘려 보세요.");
-  $("routeDetail").replaceChildren();
+
+  const metric = (name, value) => h("span", {class: "route-metric"}, name, h("b", {}, value));
+  rows.forEach((r, n) => {
+    const id = "route-result-detail-" + n;
+    const stops = r.path.map((p,k) => k && p === r.path[0] ? "복귀" : label(p)).join(" → ");
+    const button = h("button", {class: "route-select", type: "button", "aria-expanded": "false", "aria-controls": id, onclick: () => showRoute(r, true)},
+      h("span", {class: "route-title"},
+        h("span", {class: "route-rank", style: n < topR.length ? "color:" + TOPC[n] : ""}, r.direct ? "직행" : String(n + 1)),
+        h("strong", {class: "route-stops"}, stops)),
+      h("span", {class: "route-metrics"}, metric("예상 수익", "+" + fmt(r.profit)), metric("거리", km(r.len)), metric("필요 자금", fmt(r.cost))),
+      h("span", {class: "route-secondary"},
+        h("span", {}, "km당 +" + fmt(r.perkm)),
+        h("span", {}, "수익률 " + Math.round(r.roi * 100) + "%"),
+        via && !r.direct ? h("span", {}, "직행 대비 +" + fmt(r.gain) + " / +" + km(r.extra)) : null));
+    const detail = h("div", {id, class: "route-detail", hidden: ""});
+    const card = h("article", {class: "route-result", "data-route-result": ""}, button, detail);
+    card._path = r.path;
+    routeCards.set(r, {button, detail});
+    list.append(card);
+  });
+  if (via && rows.length === 1) msg("허용 우회 거리를 늘려 경유지를 더 찾아볼 수 있습니다.");
+  if (selected) renderRouteDetail(selected);
   drawMap();
 }
-function showRoute(r) {
-  st.line = r.path; drawMap();
+function showRoute(r, toggle = false) {
+  const closing = toggle && st.line === r.path;
+  const old = [...routeCards].find(([route]) => route.path === st.line)?.[1];
+  if (old) { old.button.setAttribute("aria-expanded", "false"); old.detail.hidden = true; old.detail.replaceChildren(); }
+  st.line = closing ? null : r.path;
+  if (!closing) {
+    renderRouteDetail(r);
+    showTab("routeSec");
+    routeCards.get(r)?.button.scrollIntoView({block: "nearest"});
+  }
+  drawMap();
+}
+function renderRouteDetail(r) {
+  const {button, detail} = routeCards.get(r);
+  button.setAttribute("aria-expanded", "true");
+  detail.hidden = false;
   const leg = (a, b, c, n) => {
     const head = n + "구간 · " + km(dist(ST[a], ST[b]));
     if (!c.list.length) return h("p", {class: "muted"}, head + " · " + label(a) + " → " + label(b) + ": 실을 품목이 없습니다.");
@@ -928,9 +1002,8 @@ function showRoute(r) {
       : h("p", {class: "muted"}, "이 구간에서 사고팔 품목이 없습니다."),
       h("p", {class: "sub", style: "margin-top:8px"}, "번호는 들르는 순서입니다 · 구입비 " + fmt(r.plan.cost) + " · 수익 +" + fmt(r.plan.profit))]
     : r.legs.map((c, k) => leg(r.path[k], r.path[k + 1], c, k + 1));
-  $("routeDetail").replaceChildren(h("h3", {}, "화물 목록"), ...body,
-    h("button", {type: "button", onclick: () => { $("rFrom").value = last; $("rTo").value = -1; routeEndpointsChanged(); }}, label(last) + "에서 이어서 찾기"));
-  showTab("routeSec"); $("routeDetail").scrollIntoView({block: "nearest"});
+  detail.replaceChildren(h("h3", {}, "화물 목록"), ...body,
+    h("button", {type: "button", onclick: () => { $("rFrom").value = last; $("rTo").value = -1; routeEndpointsChanged(); $("rFrom").focus(); }}, label(last) + "에서 이어서 찾기"));
 }
 
 // ---- holdings: where to sell what is already loaded
@@ -990,77 +1063,82 @@ function sortBy(th) {
 document.addEventListener("click", e => { const th = e.target.closest && e.target.closest("th"); if (th) sortBy(th); });
 document.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.tagName === "TH") { e.preventDefault(); sortBy(e.target); } });
 
-const TABS = [["routeSec", "루트"], ["holdSec", "화물"], ["dealSec", "추천"], ["royalSec", "왕실"], ["noteSec", "안내"]];
-const GROUP = {storeSec: "noteSec", itemSec: "noteSec"}; // sections that live inside another tab
+const TABS = [["routeSec", "경로"], ["storeSec", "무역소"], ["itemSec", "시세"], ["holdSec", "화물"], ["dealSec", "추천"], ["royalSec", "왕실"], ["noteSec", "안내"]];
 function setPanelOpen(open) {
   $("app").classList.toggle("closed", !open);
   $("sideT").setAttribute("aria-expanded", open);
 }
-function showTab(id) { // id: a tab, or a section inside one (then the pane scrolls to it)
-  const tab = GROUP[id] || id;
-  document.querySelectorAll("#pane>section").forEach(s => { s.hidden = (GROUP[s.id] || s.id) !== tab; });
-  [...$("tabs").children].forEach(b => b.setAttribute("aria-pressed", b.dataset.t === tab));
+function showTab(id) {
+  const pane = $("pane");
+  const changed = $(id).hidden || [...pane.children].every(section => !section.hidden);
+  pane.querySelectorAll(":scope > section").forEach(s => { s.hidden = s.id !== id; });
+  [...$("tabs").children].forEach(b => b.setAttribute("aria-pressed", b.dataset.t === id));
   setPanelOpen(true);
-  if (GROUP[id]) $(id).scrollIntoView({block: "start"});
+  if (changed) pane.scrollTop = 0;
 }
 TABS.forEach(([t, name]) => $("tabs").append(h("button", {type: "button", "data-t": t, onclick: () => { showTab(t); $("pane").scrollTop = 0; }}, name)));
 $("sideT").addEventListener("click", () => setPanelOpen($("app").classList.contains("closed")));
-{ // Resize the lower panel with the separator, including keyboard and touch input.
+{ // Resize the side panel or the lower panel according to the viewport.
   const app = $("app"), divider = $("split"), panel = $("tradePanel");
-  const sizeKey = "cdtrade_panel_height_ratio";
+  const wide = matchMedia("(min-width:1000px)");
+  const widthKey = "cdtrade_panel_width_ratio", heightKey = "cdtrade_panel_height_ratio";
+  const axis = () => wide.matches
+    ? {property: "--panel-width", key: widthKey, available: app.clientWidth, size: panel.offsetWidth, coordinate: "clientX"}
+    : {property: "--panel-height", key: heightKey, available: app.clientHeight, size: panel.offsetHeight, coordinate: "clientY"};
   let drag = null;
-
-  function setHeight(height) {
-    const ratio = Math.max(0, Math.min(100, height / app.clientHeight * 100));
-    app.style.setProperty("--panel-height", ratio + "%");
+  function resize(size) {
+    const a = axis();
+    if (a.available) app.style.setProperty(a.property, Math.max(0, Math.min(100, size / a.available * 100)) + "%");
   }
-  const storeHeight = () => {
+  function saveSize() {
+    const a = axis();
     try {
-      if (app.style.getPropertyValue("--panel-height")) {
-        localStorage.setItem(sizeKey, panel.offsetHeight / app.clientHeight);
-      } else {
-        localStorage.removeItem(sizeKey);
-      }
+      if (app.style.getPropertyValue(a.property) && a.available) localStorage.setItem(a.key, a.size / a.available);
+      else localStorage.removeItem(a.key);
     } catch (e) {}
-  };
+  }
+  function updateSeparator() {
+    const a = axis();
+    divider.setAttribute("aria-orientation", wide.matches ? "vertical" : "horizontal");
+    divider.setAttribute("aria-label", wide.matches ? "편의창 너비 조절 (좌우 화살표)" : "편의창 높이 조절 (위아래 화살표)");
+    if (a.size && a.available) divider.setAttribute("aria-valuenow", Math.round(a.size / a.available * 100));
+  }
   try {
-    const saved = Number(localStorage.getItem(sizeKey));
-    if (saved > 0 && saved < 1) app.style.setProperty("--panel-height", saved * 100 + "%");
+    for (const [key, property] of [[widthKey, "--panel-width"], [heightKey, "--panel-height"]]) {
+      const saved = Number(localStorage.getItem(key));
+      if (saved > 0 && saved < 1) app.style.setProperty(property, saved * 100 + "%");
+    }
   } catch (e) {}
-
+  updateSeparator();
+  wide.addEventListener("change", () => { drag = null; divider.classList.remove("on"); updateSeparator(); });
   divider.addEventListener("pointerdown", e => {
     if (e.button !== 0 || drag) return;
-    drag = {id: e.pointerId, y: e.clientY, height: panel.offsetHeight};
+    const a = axis();
+    drag = {id: e.pointerId, coordinate: a.coordinate, start: e[a.coordinate], size: a.size};
     divider.setPointerCapture(e.pointerId);
     divider.classList.add("on");
     e.preventDefault();
   });
   divider.addEventListener("pointermove", e => {
-    if (drag?.id === e.pointerId) setHeight(drag.height + drag.y - e.clientY);
+    if (drag?.id === e.pointerId) resize(drag.size + drag.start - e[drag.coordinate]);
   });
-  const end = e => {
+  const endDrag = e => {
     if (drag?.id !== e.pointerId) return;
     drag = null;
     divider.classList.remove("on");
-    storeHeight();
+    saveSize();
   };
-  divider.addEventListener("pointerup", end);
-  divider.addEventListener("pointercancel", end);
-  divider.addEventListener("lostpointercapture", end);
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) divider.addEventListener(type, endDrag);
   divider.addEventListener("keydown", e => {
-    const delta = e.key === "ArrowUp" ? 24 : e.key === "ArrowDown" ? -24 : 0;
+    const [increase, decrease] = wide.matches ? ["ArrowLeft", "ArrowRight"] : ["ArrowUp", "ArrowDown"];
+    const delta = e.key === increase ? 24 : e.key === decrease ? -24 : 0;
     if (!delta) return;
     e.preventDefault();
-    setHeight(panel.offsetHeight + delta);
-    storeHeight();
+    resize(axis().size + delta);
+    saveSize();
   });
-  divider.addEventListener("dblclick", () => {
-    app.style.removeProperty("--panel-height");
-    storeHeight();
-  });
-  new ResizeObserver(() => {
-    if (panel.offsetHeight) divider.setAttribute("aria-valuenow", Math.round(panel.offsetHeight / app.clientHeight * 100));
-  }).observe(panel);
+  divider.addEventListener("dblclick", () => { app.style.removeProperty(axis().property); saveSize(); });
+  new ResizeObserver(updateSeparator).observe(panel);
 }
 showTab("routeSec");
 function renderAll() { renderStore(); renderItem(); renderDeals(); renderRoutes(); renderHold(); }

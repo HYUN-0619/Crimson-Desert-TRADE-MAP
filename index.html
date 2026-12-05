@@ -609,10 +609,12 @@ function drawMap() {
     svg.append(text(cx + 9 * K, cy + 4 * K, LANDMARK_KO[n] || n, 11 * K, false));
   });
   drawNames(svg);
+  const routeLines = sv("g", {id: "routeLines", "pointer-events": "none"});
+  svg.append(routeLines);
   topR.forEach((r, n) => { // top routes overlay: solid coloured lines, rank badge on the first leg
     const P = r.path.map(i => ST[i]), c = TOPC[n], on = st.line === r.path;
-    svg.append(sv("polyline", {points: linePts(P), fill: "none", stroke: HALO, "stroke-width": (on ? 7 : 5) * K, "stroke-linejoin": "round", "stroke-linecap": "round"}));
-    svg.append(sv("polyline", {points: linePts(P), fill: "none", stroke: c, "stroke-width": (on ? 5 : 3) * K, "stroke-linejoin": "round", "stroke-linecap": "round"}));
+    routeLines.append(sv("polyline", {points: linePts(P), fill: "none", stroke: HALO, "stroke-width": (on ? 7 : 5) * K, "stroke-linejoin": "round", "stroke-linecap": "round"}));
+    routeLines.append(sv("polyline", {points: linePts(P), fill: "none", stroke: c, "stroke-width": (on ? 5 : 3) * K, "stroke-linejoin": "round", "stroke-linecap": "round"}));
   });
   topR.forEach((r, n) => {
     const a = ST[r.path[0]], b = ST[r.path[1]], cx = (px(a.x) + px(b.x)) / 2, cy = (py(a.z) + py(b.z)) / 2;
@@ -625,8 +627,8 @@ function drawMap() {
   });
   if (st.line && !topR.some(r => r.path === st.line)) {
     const P = st.line.map(i => ST[i]).filter(s => s.x != null);
-    svg.append(sv("polyline", {points: linePts(P), fill: "none", stroke: INK, "stroke-width": 2 * K, "stroke-dasharray": `${6 * K} ${4 * K}`, "stroke-linejoin": "round"}));
-    P.forEach((s, k) => { if (k && s === P[0]) return; svg.append(text(px(s.x) - 20 * K, py(s.z) + 5 * K, String(k + 1), 14 * K, true)); }); // visit order
+    routeLines.append(sv("polyline", {points: linePts(P), fill: "none", stroke: INK, "stroke-width": 2 * K, "stroke-dasharray": `${6 * K} ${4 * K}`, "stroke-linejoin": "round"}));
+    P.forEach((s, k) => { if (k && s === P[0]) return; routeLines.append(text(px(s.x) - 20 * K, py(s.z) + 5 * K, String(k + 1), 14 * K, true)); }); // visit order
   }
   drawNavigationLine(svg);
   const rank = s => it < 0 ? 0 : entry(s, "s", it) ? 2 : entry(s, "b", it) ? 1 : 0;
@@ -653,18 +655,38 @@ function drawMap() {
   placeCard(); drawHover();
 }
 // hover preview: the route of the table row under the mouse, drawn in its own layer so moving over rows does not rebuild the map
+function cargoPreviewActive() {
+  return Boolean(st.line && st.cargoRoute === st.line && !$("routeSec").hidden && !$("app").classList.contains("closed"));
+}
+
 function drawHover() {
-  const svg = $("map"); let g = svg.querySelector("#hov"); if (!g) { g = sv("g", {id: "hov", "pointer-events": "none"}); svg.append(g); } g.replaceChildren();
-  const P = (st.hover || []).map(i => ST[i]).filter(s => s.x != null); if (!P.length) return;
+  const svg = $("map");
+  const cargoOnly = cargoPreviewActive();
+  svg.querySelector("#routeLines")?.toggleAttribute("hidden", cargoOnly);
+  let g = svg.querySelector("#hov");
+  if (!g) { g = sv("g", {id: "hov", "pointer-events": "none"}); svg.append(g); }
+  g.replaceChildren();
+  const P = (st.hover || []).map(i => ST[i]).filter(s => s.x != null);
+  if (!P.length) return;
   const line = (stroke, w) => sv("polyline", {points: linePts(P), fill: "none", stroke, "stroke-width": w * K, "stroke-linejoin": "round", "stroke-linecap": "round"});
   if (P.length > 1) g.append(line(INK, 8), line("#ffd76a", 5));
   P.forEach((s, k) => { if (k && s === P[0]) return; const cx = px(s.x), cy = py(s.z);
     g.append(sv("circle", {cx, cy, r: 13 * K, fill: "none", stroke: INK, "stroke-width": 6 * K}), sv("circle", {cx, cy, r: 13 * K, fill: "none", stroke: "#ffd76a", "stroke-width": 3.5 * K}));
-    if (P.length > 1) g.append(text(cx - 26 * K, cy + 6 * K, String(k + 1), 16 * K, true)); });
+    if (P.length > 1) g.append(text(cx - 26 * K, cy + 6 * K, String(k + (st.hoverStart || 1)), 16 * K, true)); });
 }
 const row = (path, ...cells) => { const tr = h("tr", {}, ...cells); tr._path = path; return tr; }; // a table row that previews its route on hover
-$("pane").addEventListener("mouseover", e => { const target = e.target.closest("[data-route-result]") || e.target.closest("tr"), p = target?._path || null; if (p !== st.hover) { st.hover = p; drawHover(); } });
-$("pane").addEventListener("mouseleave", () => { if (st.hover) { st.hover = null; drawHover(); } });
+function previewRow(target) {
+  const current = target instanceof Element && $("pane").contains(target) ? target : null;
+  const source = cargoPreviewActive() ? current?.closest("[data-cargo-start]")
+    : current?.closest("[data-route-result]") || current?.closest("tr");
+  const path = source?._path || null;
+  if (path === st.hover) return;
+  st.hover = path;
+  st.hoverStart = Number(source?.dataset.cargoStart) || 1;
+  drawHover();
+}
+$("pane").addEventListener("mouseover", e => previewRow(e.target));
+$("pane").addEventListener("mouseout", e => previewRow(e.relatedTarget));
 
 // ---- calibration: drag the map to move the trader layer, buttons to spread or tighten it
 (() => {
@@ -976,6 +998,7 @@ function showRoute(r, toggle = false) {
   const old = [...routeCards].find(([route]) => route.path === st.line)?.[1];
   if (old) { old.button.setAttribute("aria-expanded", "false"); old.detail.hidden = true; old.detail.replaceChildren(); }
   st.line = closing ? null : r.path;
+  st.hover = null;
   if (!closing) {
     renderRouteDetail(r);
     showTab("routeSec");
@@ -987,18 +1010,24 @@ function renderRouteDetail(r) {
   const {button, detail} = routeCards.get(r);
   button.setAttribute("aria-expanded", "true");
   detail.hidden = false;
+  st.cargoRoute = r.path;
+  const cargoRow = (first, last, ...cells) => {
+    const tr = row(r.path.slice(first, last + 1), ...cells);
+    tr.dataset.cargoStart = first + 1;
+    return tr;
+  };
   const leg = (a, b, c, n) => {
     const head = n + "구간 · " + km(dist(ST[a], ST[b]));
     if (!c.list.length) return h("p", {class: "muted"}, head + " · " + label(a) + " → " + label(b) + ": 실을 품목이 없습니다.");
     const t = h("table", {}, h("tr", {}, h("th", {}, "품목"), h("th", {class: "num"}, "수량"), h("th", {class: "num"}, "살 때"), h("th", {class: "num"}, "팔 때"), h("th", {class: "num"}, "수익")));
-    c.list.forEach(x => t.append(h("tr", {}, h("td", {}, IT[x.it][1]), h("td", {class: "num"}, fmt(x.q)), h("td", {class: "num"}, fmt(x.buy)), h("td", {class: "num"}, fmt(x.sell)), h("td", {class: "num pos"}, "+" + fmt(x.q * (x.sell - x.buy))))));
+    c.list.forEach(x => t.append(cargoRow(n - 1, n, h("td", {}, IT[x.it][1]), h("td", {class: "num"}, fmt(x.q)), h("td", {class: "num"}, fmt(x.buy)), h("td", {class: "num"}, fmt(x.sell)), h("td", {class: "num pos"}, "+" + fmt(x.q * (x.sell - x.buy))))));
     return h("div", {}, h("p", {class: "sub"}, head + " · ", h("span", {class: "tag buy"}, "산다"), " ", storeLink(a), " ", h("span", {class: "tag sell"}, "판다"), " ", storeLink(b), " · 구입비 " + fmt(c.cost) + " · 수익 +" + fmt(c.profit)), h("div", {class: "scroll"}, t));
   };
   const last = r.path[r.path.length - 1];
   const stop = k => h("span", {}, (k + 1) + ". ", storeLink(r.path[k]));
   const body = r.plan ? [r.plan.list.length ? h("div", {class: "scroll"}, h("table", {},
       h("tr", {}, h("th", {}, "품목"), h("th", {class: "num"}, "수량"), h("th", {}, "사는 곳"), h("th", {class: "num"}, "살 때"), h("th", {}, "파는 곳"), h("th", {class: "num"}, "팔 때"), h("th", {class: "num"}, "수익")),
-      ...r.plan.list.slice().sort((a, b) => a.i - b.i || a.j - b.j).map(x => h("tr", {}, h("td", {}, IT[x.it][1]), h("td", {class: "num"}, fmt(x.q)), h("td", {}, stop(x.i)), h("td", {class: "num"}, fmt(x.buy)), h("td", {}, stop(x.j)), h("td", {class: "num"}, fmt(x.sell)), h("td", {class: "num pos"}, "+" + fmt(x.q * (x.sell - x.buy)))))))
+      ...r.plan.list.slice().sort((a, b) => a.i - b.i || a.j - b.j).map(x => cargoRow(x.i, x.j, h("td", {}, IT[x.it][1]), h("td", {class: "num"}, fmt(x.q)), h("td", {}, stop(x.i)), h("td", {class: "num"}, fmt(x.buy)), h("td", {}, stop(x.j)), h("td", {class: "num"}, fmt(x.sell)), h("td", {class: "num pos"}, "+" + fmt(x.q * (x.sell - x.buy)))))))
       : h("p", {class: "muted"}, "이 구간에서 사고팔 품목이 없습니다."),
       h("p", {class: "sub", style: "margin-top:8px"}, "번호는 들르는 순서입니다 · 구입비 " + fmt(r.plan.cost) + " · 수익 +" + fmt(r.plan.profit))]
     : r.legs.map((c, k) => leg(r.path[k], r.path[k + 1], c, k + 1));
@@ -1067,6 +1096,8 @@ const TABS = [["routeSec", "경로"], ["storeSec", "무역소"], ["itemSec", "�
 function setPanelOpen(open) {
   $("app").classList.toggle("closed", !open);
   $("sideT").setAttribute("aria-expanded", open);
+  st.hover = null;
+  drawHover();
 }
 function showTab(id) {
   const pane = $("pane");

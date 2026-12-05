@@ -511,13 +511,13 @@ const TOPC = ["#d62728", "#1f77b4", "#2ca02c", "#9467bd", "#e8730c", "#0e9aa7", 
 let topR = []; // routes currently overlaid on the map
 // ---- place names, fixed to the map like the in-game world map: region names large, node names small and only when zoomed in.
 // Region labels use the node prefix. Verified Korean place names are keyed by the game node ID.
-const REGION = {Her: "에르난드", Dem: "데메니스", Del: "델레시아", Cal: "칼페이드", Crim: "붉은사막", Kwe: "페일룬"};
+const REGION = {Her: "Hernand", Dem: "Demeniss", Del: "Delesyia", Cal: "Calphade", Crim: "Crimson Desert", Kwe: "Pailune"};
 const med = a => a.slice().sort((p, q) => p - q)[a.length >> 1];
 function drawNames(svg) {
   const groups = {}, nodes = {};
   ST.forEach(s => { if (s.x == null || !s.n) return; const pre = s.n.split("_")[0];
     (groups[pre] = groups[pre] || []).push(s); (nodes[s.n] = nodes[s.n] || []).push(s); });
-  const name = (x, y, str, size, o) => sv("text", {x, y, "font-family": "Cinzel, serif", "font-size": size, "font-weight": 600, "letter-spacing": size * 0.45,
+  const name = (x, y, str, size, o) => sv("text", {x, y, "font-family": "Cinzel, serif", "font-size": size, "font-weight": 600, "letter-spacing": size * (size > 9 ? 0.12 : 0.45),
     "text-anchor": "middle", fill: "#2e5561", "fill-opacity": o, "pointer-events": "none"}, str);
   for (const pre in REGION) { const g = groups[pre]; if (!g || g.length < 3) continue;
     svg.append(name(med(g.map(s => px(s.x))), med(g.map(s => py(s.z))) - 50, REGION[pre], 92, 0.5)); }

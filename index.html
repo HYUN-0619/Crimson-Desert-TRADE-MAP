@@ -246,6 +246,11 @@ const fmt = n => Math.round(n).toLocaleString("ko-KR");
 const rng = e => fmt(e[1]) + "–" + fmt(e[2]);
 const mid = e => (e[1] + e[2]) / 2;
 const ST = D.stores, IT = D.items;
+// DLC shop locations from the in-game scene placement records.
+ST.push(
+  {id: "Shop_Trader_Satyros", t: "sea", n: "Ocean_SatyrosTrade", r: "ocean", x: -11666.64, z: -15591.20, s: [], b: []},
+  {id: "Shop_Trader_Samora", t: "sea", n: "Ocean_SamoraTrade", r: "ocean", x: 3373.23, z: -5999.78, s: [], b: []}
+);
 const DEF = {ox: 32436, oy: 13654, sc: 1.665}; // fitted: faction-node bitmap -> world (25 m residual), then its coastline -> world-map land layer
 const st = {item: -1, sel: -1, tab: "n", memo: {}, px: {}, hold: [], cal: false, ...DEF}; // px: prices the player saw in game, keyed store|s or b|item
 try { const o = JSON.parse(localStorage.getItem("cdtrade") || "{}"); for (const k of (o.v === 2 ? ["tab", "memo", "px", "hold", "ox", "oy", "sc"] : ["tab", "memo"])) if (o[k] != null) st[k] = o[k]; } catch (e) {}
@@ -263,6 +268,8 @@ function h(tag, attrs, ...kids) {
 const sv = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
 
 const PLACE_KO = {
+  "Ocean_SatyrosTrade": "사티로스 섬 무역소",
+  "Ocean_SamoraTrade": "사모라 섬 무역소",
   "Cal_CalphadeLoggingCamp": "칼페이드 벌목장",
   "Cal_CalphadeNorthDepot": "칼페이드 북부 보급창",
   "Cal_CalphadeNorthGate": "칼페이드 북문",
@@ -406,11 +413,11 @@ const PLACE_KO = {
   "Neut_MarnisOutpost": "마르니 전초기지",
   "Neut_ZarganTankFactory": "자르간 전차 제작소"
 };
-const REGION_KO = {hernand: "에르난드", demeniss: "데메니스", delesyia: "델레시아", delesyian: "델레시아", pailune: "페일룬", desert: "붉은사막", tashkalp: "타슈칼프", urdavah: "우르다바", varnia: "바르니아"};
+const REGION_KO = {ocean: "해상 무역소", hernand: "에르난드", demeniss: "데메니스", delesyia: "델레시아", delesyian: "델레시아", pailune: "페일룬", desert: "붉은사막", tashkalp: "타슈칼프", urdavah: "우르다바", varnia: "바르니아"};
 const LANDMARK_KO = {"Hernand 성": "에르난드 성", "Goldleaf 교역소": "금풍 무역소", "Calphade 성": "칼페이드 성", "Demeniss 성": "데메니스 성", "Delesyia 성": "델레시아 성"};
 const regionName = key => REGION_KO[key.toLowerCase()] || key;
 const place = s => PLACE_KO[s.n] || (s.n || "").replace(/^[A-Za-z]+_/, "").replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2");
-const label = i => { const s = ST[i]; const base = s.t === "m" ? (PLACE_KO[s.n] ? "무역 관리인" : "관리인 " + s.id) : s.t === "r" ? "왕실 납품지" : s.id + "번"; const nm = st.memo[s.id] || place(s); return nm ? nm + " (" + base + ")" : base; };
+const label = i => { const s = ST[i]; if (s.t === "sea") return st.memo[s.id] || place(s); const base = s.t === "m" ? (PLACE_KO[s.n] ? "무역 관리인" : "관리인 " + s.id) : s.t === "r" ? "왕실 납품지" : s.id + "번"; const nm = st.memo[s.id] || place(s); return nm ? nm + " (" + base + ")" : base; };
 // D.rd: path length in metres over the map's land and road layers (sea impassable, roads preferred), from roaddist.py
 const dist = (a, b) => (a.x == null || b.x == null) ? null : $("rRoad").checked && a.k != null && b.k != null ? D.rd[a.k][b.k] : Math.hypot(a.x - b.x, a.z - b.z);
 const km = d => d == null ? "–" : (d / 1000).toFixed(1) + "km";
@@ -476,7 +483,7 @@ function snap(s) { // nearest passable cell to a store
   return best;
 }
 function legPts(a, b) { // [[x, y], ...] in map picture px, or null when no road line is available
-  if (!GRID || !$("rRoad").checked) return null;
+  if (a.t === "sea" || b.t === "sea" || !GRID || !$("rRoad").checked) return null;
   const key = a.id + ">" + b.id; if (legCache.has(key)) return legCache.get(key);
   const s = snap(a), e = snap(b); let out = null;
   if (s >= 0 && e >= 0) {
@@ -553,6 +560,7 @@ function drawNavigationEndpoints(svg) {
 function drawMap() {
   const svg = $("map"); svg.replaceChildren();
   const it = st.item;
+  svg.append(sv("image", {x: 0, y: 0, width: VB0.w, height: VB0.h, href: "./coastal-map.webp", "pointer-events": "none"}));
   const im = sv("image", {x: 0, y: 0, width: W, height: H, preserveAspectRatio: "none"}); im.setAttribute("href", MAPSRC); svg.append(im);
   D.lm.forEach(([n, x, z]) => {
     const cx = px(x), cy = py(z), q = 6 * K;
@@ -587,9 +595,10 @@ function drawMap() {
     if (on) g.append(sv("circle", {cx, cy, r: 11 * K, fill: "none", stroke: "var(--mark)", "stroke-width": 4 * K}));
     if (r === 2) g.append(sv("circle", {cx, cy, r: 7 * K, fill: "#2466c9", stroke: HALO, "stroke-width": 2 * K}));
     else if (r === 1) g.append(sv("rect", {x: cx - 6 * K, y: cy - 6 * K, width: 12 * K, height: 12 * K, fill: "#c9571c", stroke: HALO, "stroke-width": 2 * K}));
+    else if (s.t === "sea") g.append(sv("rect", {x: cx - 5.5 * K, y: cy - 5.5 * K, width: 11 * K, height: 11 * K, rx: 1.5 * K, transform: `rotate(45 ${cx} ${cy})`, fill: "#087e91", stroke: HALO, "stroke-width": 1.5 * K}));
     else g.append(sv("circle", {cx, cy, r: (it < 0 ? 5 : 3.5) * K * (s.t === "s" ? 1 : 1.6), fill: s.t === "r" ? "#b8860b" : INK, "fill-opacity": it < 0 ? 0.85 : 0.4, stroke: HALO, "stroke-width": K}));
     g.append(sv("circle", {cx, cy, r: 12 * K, fill: "transparent"}));
-    if (r > 0 || it < 0 || on) {
+    if (r > 0 || it < 0 || on || s.t === "sea") {
       const pinName = st.memo[s.id] || PLACE_KO[s.n] || s.id;
       const size = s.t === "s" && !on && r === 0 ? 8.5 : 11;
       g.append(text(cx + 8 * K, cy - 7 * K, pinName, size * K, r > 0 || on));
@@ -635,7 +644,7 @@ $("pane").addEventListener("mouseleave", () => { if (st.hover) { st.hover = null
 })();
 
 // ---- zoom and pan: the SVG viewBox is the camera
-const VB0 = {x: 0, y: 0, w: 2816, h: 2688}, vb = {x: 0, y: 0, w: 1e9, h: 1e9}; // starts zoomed all the way out
+const VB0 = {x: 0, y: 0, w: 4096, h: 4352}, vb = {x: 0, y: 0, w: 1e9, h: 1e9}; // starts zoomed all the way out
 const box = () => $("map").getBoundingClientRect();
 const maxW = () => { const r = box(); return Math.max(VB0.w, VB0.h * r.width / r.height); };
 const fit = (p, size, full) => size >= full ? (full - size) / 2 : Math.min(Math.max(p, 0), full - size); // centre when the view is larger than the picture
@@ -644,7 +653,7 @@ const applyView = () => { $("map").setAttribute("viewBox", `${vb.x} ${vb.y} ${vb
 function setView() { const r = box(); if (!r.width || !r.height) return; clampView(); applyView(); K = 1.3 * vb.w / r.width; drawMap(); }
 function zoomAt(f, cx, cy) { // f < 1 zooms in; the client point (cx, cy) stays put (default: centre)
   const r = box(), fx = cx == null ? 0.5 : (cx - r.left) / r.width, fy = cy == null ? 0.5 : (cy - r.top) / r.height;
-  const w = Math.min(maxW(), Math.max(VB0.w / 16, vb.w * f)), hh = w * r.height / r.width;
+  const w = Math.min(maxW(), Math.max(W / 16, vb.w * f)), hh = w * r.height / r.width;
   vb.x += (vb.w - w) * fx; vb.y += (vb.h - hh) * fy; vb.w = w; vb.h = hh; setView();
 }
 (() => {
@@ -682,6 +691,12 @@ function zoomAt(f, cx, cy) { // f < 1 zooms in; the client point (cx, cy) stays 
 function renderStore() {
   const i = st.sel; if (i < 0) return;
   const s = ST[i];
+  if (s.t === "sea") {
+    $("storeTitle").textContent = label(i);
+    $("storeBody").replaceChildren(h("p", {class: "sub"}, `해상 무역소 · x ${s.x}, z ${s.z}`),
+      h("p", {class: "muted"}, "거래 품목, 가격 및 재고는 확인 중입니다."));
+    return;
+  }
   $("storeTitle").textContent = (place(s) ? place(s) + " · " : "") + (s.t === "m" ? (PLACE_KO[s.n] ? "무역 관리인" : "교역 관리인 " + s.id) : s.t === "r" ? "왕실 납품지" : s.id + "번 무역 상인");
   const where = s.x == null ? "좌표 미확인" : `${regionName(s.r)} 지역 · ${place(s)}에서 ${Math.round(s.nd)}m · x ${s.x}, z ${s.z}`;
   const inp = h("input", {type: "text", id: "memo", placeholder: "금풍 무역소 앞 좌판", value: st.memo[s.id] || "", "aria-label": "이 상인의 메모 이름"});
@@ -777,6 +792,7 @@ function renderRoyal() {
 
 // ---- routes: every ordered pair of located stores, cargo picked greedily
 const LOC = ST.map((s, i) => i).filter(i => ST[i].x != null);
+const LAND_STORES = LOC.filter(i => ST[i].t !== "sea");
 function cargo(a, b, worst, cap, money, only = -1) {
   const c = [];
   for (const e of a.s) {
@@ -845,8 +861,9 @@ function findRoutes() {
   const worst = $("rWorst").checked, back = $("rRound").checked, key = $("rSort").value, stops = +$("rStops").value;
   const rank = s => key === "profit" ? s.profit : s.profit / Math.max(s.len, 200);
   const reg = $("rReg").value, only = +$("rItem").value;
-  const POOL = reg ? LOC.filter(i => ST[i].r === reg) : LOC; // a chosen start may lie outside the region; every stop after it must be inside
+  const POOL = reg ? LAND_STORES.filter(i => ST[i].r === reg) : LAND_STORES; // a chosen start may lie outside the region; every stop after it must be inside
   const to = +$("rTo").value;
+  if (ST[from]?.t === "sea" || ST[to]?.t === "sea") return [];
   if (to >= 0) return from < 0 || from === to ? [] : viaRoutes(from, to, {worst, cap, money, maxd, only, key, pool: POOL, det: (parseFloat($("rDet").value) || 0) * 1000});
   let beam = (from < 0 ? POOL : [from]).map(i => ({path: [i], legs: [], profit: 0, len: 0}));
   for (let d = 0; d < stops; d++) {
@@ -878,7 +895,9 @@ function renderRoutes() {
   $("rStops").disabled = $("rRound").disabled = via;
   t.replaceChildren(h("tr", {}, h("th", {class: "num"}, "순위"), h("th", {}, via ? "출발지 → 경유지 → 도착지" : "출발지 → 도착지"), h("th", {class: "num"}, "수익"), via ? h("th", {class: "num"}, "직행 대비") : null, h("th", {class: "num"}, "필요 자금"), h("th", {class: "num"}, "거리"), h("th", {class: "num"}, "km당"), h("th", {class: "num"}, "수익률")));
   const msg = s => t.append(h("tr", {}, h("td", {colspan: 8, class: "muted"}, s)));
-  if (!rows.length) msg(via ? (+$("rFrom").value < 0 ? "도착지를 쓰려면 출발지를 먼저 고르세요." : "출발지와 도착지가 같습니다.") : "조건에 맞는 루트가 없습니다. 자금이나 거리 제한을 늘리거나 들르는 곳 수를 줄여 보세요.");
+  const seaEndpoint = [$("rFrom"), $("rTo")].some(menu => ST[+menu.value]?.t === "sea");
+  if (seaEndpoint) msg("해상 무역소 거래 자료 확인 중 · 지도 점선은 출발지와 도착지를 잇는 직선입니다.");
+  else if (!rows.length) msg(via ? (+$("rFrom").value < 0 ? "도착지를 쓰려면 출발지를 먼저 고르세요." : "출발지와 도착지가 같습니다.") : "조건에 맞는 루트가 없습니다. 자금이나 거리 제한을 늘리거나 들르는 곳 수를 줄여 보세요.");
   topR = rows.slice(0, +$("rTop").value);
   rows.forEach((r, n) => t.append(row(r.path,
     h("td", {class: "num"}, n < topR.length ? h("span", {class: "tag", style: `background:${TOPC[n]};color:#fff`}, String(n + 1)) : String(n + 1)),
@@ -1067,7 +1086,7 @@ function setMapEndpoint(i, id) {
     if (r.width && r.height) {
       const a = ST[from], b = ST[to], aspect = r.width / r.height;
       const ax = px(a.x), ay = py(a.z), bx = px(b.x), by = py(b.z);
-      vb.w = Math.min(maxW(), Math.max(VB0.w / 16, Math.abs(ax - bx) + 110, (Math.abs(ay - by) + 110) * aspect));
+      vb.w = Math.min(maxW(), Math.max(W / 16, Math.abs(ax - bx) + 110, (Math.abs(ay - by) + 110) * aspect));
       vb.h = vb.w / aspect;
       vb.x = (ax + bx - vb.w) / 2;
       vb.y = (ay + by - vb.h) / 2;
@@ -1081,7 +1100,7 @@ function renderCard() {
   const i = st.card; if (!(i >= 0)) return;
   const s = ST[i], row = (key, cls, name) => s[key].length ? h("p", {class: "sub"}, h("span", {class: "tag " + cls}, name), " " + s[key].slice(0, 3).map(e => IT[e[0]][1] + " " + (currentPrice(s, key, e) != null ? fmt(currentPrice(s, key, e)) : rng(e))).join(", ") + (s[key].length > 3 ? " 외 " + (s[key].length - 3) + "개" : "")) : null;
   $("card").replaceChildren(h("button", {class: "x", type: "button", "aria-label": "카드 닫기", onclick: () => { st.card = -1; placeCard(); }}, "✕"),
-    h("strong", {}, label(i)), h("p", {class: "sub"}, s.r ? regionName(s.r) + " 지역" : "지역 미확인"), row("s", "buy", "산다"), row("b", "sell", "판다"),
+    h("strong", {}, label(i)), h("p", {class: "sub"}, s.t === "sea" ? "해상 무역소 · 거래 정보 확인 중" : s.r ? regionName(s.r) + " 지역" : "지역 미확인"), row("s", "buy", "산다"), row("b", "sell", "판다"),
     h("div", {class: "card-actions"},
       h("button", {type: "button", "aria-pressed": +$("rFrom").value === i, onclick: () => setMapEndpoint(i, "rFrom")}, "출발지로 설정"),
       h("button", {type: "button", "aria-pressed": +$("rTo").value === i, onclick: () => setMapEndpoint(i, "rTo")}, "도착지로 설정"),
@@ -1104,7 +1123,7 @@ function pickItem(it) { st.item = it; $("item").value = it; drawMap(); renderIte
 function focusStoreOnMap(i) {
   const s = ST[i], r = box();
   if (!r.width || !r.height) return;
-  vb.w = Math.min(vb.w, Math.max(VB0.w / 16, Math.min(1000, r.width * 1.25)));
+  vb.w = Math.min(vb.w, Math.max(W / 16, Math.min(1000, r.width * 1.25)));
   vb.h = vb.w * r.height / r.width;
   vb.x = px(s.x) - vb.w / 2;
   vb.y = py(s.z) - vb.h / 2;
@@ -1196,7 +1215,7 @@ function fillRouteEndpoints() {
     ["hernand", "에르난드"], ["demeniss", "데메니스"], ["delesyia", "델레시아"],
     ["pailune", "페일룬"], ["calphade", "칼페이드"], ["urdavah", "우르다바"],
     ["varnia", "바르니아"], ["tashkalp", "타슈칼프"], ["desert", "붉은사막 외곽"],
-    ["other", "기타 지역"],
+    ["ocean", "해상 무역소"], ["other", "기타 지역"],
   ];
   const cityByNode = {Her: "hernand", Dem: "demeniss", Del: "delesyia", Kwe: "pailune", Cal: "calphade"};
   const groups = new Map(cities.map(([key]) => [key, []]));
@@ -1227,9 +1246,9 @@ fillRouteEndpoints();
 ["rDet", "rMoney", "rCap", "rDist", "rSort", "rStops", "rReg", "rItem", "rTop", "rRound", "rWorst"].forEach(id => $(id).addEventListener("change", renderRoutes));
 renderRoyalRows();
 $("rRoad").addEventListener("change", () => { drawMap(); renderAll(); });
-[...new Set(LOC.map(i => ST[i].r).filter(Boolean))].sort().forEach(r => $("rReg").append(new Option(regionName(r) + " (" + LOC.filter(i => ST[i].r === r).length + "곳)", r)));
+[...new Set(LAND_STORES.map(i => ST[i].r).filter(Boolean))].sort().forEach(r => $("rReg").append(new Option(regionName(r) + " (" + LOC.filter(i => ST[i].r === r).length + "곳)", r)));
 IT.map((x, i) => [x[1], i]).sort((a, b) => a[0].localeCompare(b[0], "ko")).forEach(([n, i]) => $("rItem").append(new Option(n, i)));
-$("holdFrom").append(new Option("선택 안 함", -1)); LOC.forEach(i => $("holdFrom").append(new Option(label(i), i)));
+$("holdFrom").append(new Option("선택 안 함", -1)); LAND_STORES.forEach(i => $("holdFrom").append(new Option(label(i), i)));
 $("holdFrom").addEventListener("change", renderHold);
 drawMap(); renderDeals(); renderRoyal(); renderRoutes(); pxCount(); renderHoldRows(); renderHold();
 

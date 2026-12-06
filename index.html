@@ -43,8 +43,6 @@ p{margin:0}
 .pane{flex:1;min-height:0;overflow:auto}
 section{padding:16px;min-width:0}
 section+section{border-top:1px solid var(--line)}
-.guide-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
-.guide-view{padding:0;border:0}
 .mapwrap{flex:1;min-width:0;min-height:0;position:relative;overflow:hidden;background:#34606e}
 svg#map{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;-webkit-user-select:none;user-select:none}
 svg#map.is-panning,svg#map.is-panning *{cursor:grabbing!important}
@@ -240,6 +238,14 @@ ul.notes li+li{margin-top:4px}
         <div class="scroll"><table id="holdTbl"></table></div>
         <div id="holdDetail"></div>
       </section>
+      <section id="storeSec">
+        <h2 id="storeTitle">상인을 선택하세요</h2>
+        <div id="storeBody"><p class="sub">지도의 점을 누르면 그 상인이 파는 품목과 사 주는 품목, 그리고 가장 유리한 상대 교역소가 나옵니다. 게임에서 본 실제 가격을 "현재가" 칸에 적으면 루트와 추천 거래가 그 값으로 다시 계산됩니다.</p></div>
+      </section>
+      <section id="itemSec">
+        <h2 id="itemTitle">품목별 교역소</h2>
+        <div id="itemBody"><p class="sub">위에서 품목을 고르면 파는 곳과 사 주는 곳이 가격순으로 나옵니다.</p></div>
+      </section>
       <section id="dealSec">
         <h2>추천 거래</h2>
         <p class="sub">품목마다 가장 싸게 파는 곳과 가장 비싸게 사 주는 곳을 짝지었습니다. 수익은 개당이고, 수량은 두 곳 중 적은 쪽입니다.</p>
@@ -255,20 +261,7 @@ ul.notes li+li{margin-top:4px}
         <div id="royal" class="royal-cities"></div>
       </section>
       <section id="noteSec">
-        <nav id="guideTabs" class="guide-tabs" aria-label="안내 세부 메뉴">
-          <button type="button" data-guide="guideUsage" aria-controls="guideUsage" aria-pressed="true">이용 안내</button>
-          <button type="button" data-guide="storeSec" aria-controls="storeSec" aria-pressed="false">무역소</button>
-          <button type="button" data-guide="itemSec" aria-controls="itemSec" aria-pressed="false">시세</button>
-        </nav>
-        <section id="storeSec" class="guide-view" hidden>
-          <h2 id="storeTitle">상인을 선택하세요</h2>
-          <div id="storeBody"><p class="sub">지도의 점을 누르면 그 상인이 파는 품목과 사 주는 품목, 그리고 가장 유리한 상대 교역소가 나옵니다. 게임에서 본 실제 가격을 "현재가" 칸에 적으면 루트와 추천 거래가 그 값으로 다시 계산됩니다.</p></div>
-        </section>
-        <section id="itemSec" class="guide-view" hidden>
-          <h2 id="itemTitle">품목별 교역소</h2>
-          <div id="itemBody"><p class="sub">위에서 품목을 고르면 파는 곳과 사 주는 곳이 가격순으로 나옵니다.</p></div>
-        </section>
-        <details id="guideUsage" open>
+        <details open>
           <summary>읽는 법과 한계</summary>
           <ul class="notes">
             <li>게임 파일에서 읽은 교역소 143곳의 판매·매입 품목과 가격 범위입니다. 실제 시세는 이 범위 안에서 변동하니, 출발 전에 게임 안 시세를 확인하세요.</li>
@@ -1160,8 +1153,7 @@ function sortBy(th) {
 document.addEventListener("click", e => { const th = e.target.closest && e.target.closest("th"); if (th) sortBy(th); });
 document.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.tagName === "TH") { e.preventDefault(); sortBy(e.target); } });
 
-const TABS = [["routeSec", "경로"], ["holdSec", "화물"], ["dealSec", "추천"], ["royalSec", "왕실"], ["noteSec", "안내"]];
-const guideTabs = [...$("guideTabs").querySelectorAll("[data-guide]")];
+const TABS = [["routeSec", "경로"], ["storeSec", "무역소"], ["itemSec", "시세"], ["holdSec", "화물"], ["dealSec", "추천"], ["royalSec", "왕실"], ["noteSec", "안내"]];
 function setPanelOpen(open) {
   $("app").classList.toggle("closed", !open);
   $("sideT").setAttribute("aria-expanded", open);
@@ -1170,23 +1162,12 @@ function setPanelOpen(open) {
 }
 function showTab(id) {
   const pane = $("pane");
-  const guide = guideTabs.find(button => button.dataset.guide === id);
-  const tab = guide ? "noteSec" : id;
-  const changed = $(id).hidden || $(tab).hidden;
-  pane.querySelectorAll(":scope > section").forEach(s => { s.hidden = s.id !== tab; });
-  [...$("tabs").children].forEach(b => b.setAttribute("aria-pressed", b.dataset.t === tab));
-  if (tab === "noteSec") {
-    const view = guide ? id : "guideUsage";
-    for (const button of guideTabs) {
-      const active = button.dataset.guide === view;
-      $(button.dataset.guide).hidden = !active;
-      button.setAttribute("aria-pressed", active);
-    }
-  }
+  const changed = $(id).hidden || [...pane.children].every(section => !section.hidden);
+  pane.querySelectorAll(":scope > section").forEach(s => { s.hidden = s.id !== id; });
+  [...$("tabs").children].forEach(b => b.setAttribute("aria-pressed", b.dataset.t === id));
   setPanelOpen(true);
-  if (changed || tab === "noteSec") pane.scrollTop = 0;
+  if (changed) pane.scrollTop = 0;
 }
-guideTabs.forEach(button => button.addEventListener("click", () => showTab(button.dataset.guide)));
 TABS.forEach(([t, name]) => $("tabs").append(h("button", {type: "button", "data-t": t, onclick: () => { showTab(t); $("pane").scrollTop = 0; }}, name)));
 $("sideT").addEventListener("click", () => setPanelOpen($("app").classList.contains("closed")));
 { // Resize the side panel or the lower panel according to the viewport.

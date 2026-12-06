@@ -290,12 +290,67 @@ const fmt = n => Math.round(n).toLocaleString("ko-KR");
 const rng = e => fmt(e[1]) + "–" + fmt(e[2]);
 const mid = e => (e[1] + e[2]) / 2;
 const ST = D.stores, IT = D.items;
+const DLC_ITEMS = [
+  ["RedSeaweedBundle", "꼬시래기 묶음", 161],
+  ["PremiumMussels", "최고급 홍합", 165],
+  ["KelpBundle", "다시마 묶음", 190],
+  ["PremiumSeaPineapples", "최고급 멍게", 199],
+  ["PremiumScallops", "최고급 가리비", 202],
+  ["SpecialAbalone", "특상품 전복", 395],
+  ["OctopusCandlestick", "문어발 촛대", 1299],
+  ["BlueCoralLamp", "푸른 산호초 램프", 1598],
+  ["PearlRemembranceLamp", "진주의 기억 램프", 3999],
+];
+const dbCopperByItem = new Map(DLC_ITEMS.map(([id, , copper]) => [id, copper]));
+IT.push(...DLC_ITEMS.map(([id, name]) => [id, name, null]));
 // DLC shop locations from the in-game scene placement records.
 ST.push(
   {id: "Shop_Trader_Satyros", t: "sea", n: "Ocean_SatyrosTrade", r: "ocean", x: -11666.64, z: -15591.20, s: [], b: []},
   {id: "Shop_Trader_Samora", t: "sea", n: "Ocean_SamoraTrade", r: "ocean", x: 3373.23, z: -5999.78, s: [], b: []},
   {id: "Shop_Trader_Xamaca", t: "sea", n: "Ocean_XamacaTrade", r: "ocean", x: -8415.57, z: -15499.87, s: [], b: []}
 );
+// Public listings and player reports have no verified in-game price ranges or stock.
+const seaTrade = new Map();
+const seaTradeSources = [
+  "https://www.reddit.com/r/CrimsonDesert/comments/1xlrtln/a_simple_ship_trading_guide_as_lucrative_as_land/",
+  "https://gall.dcinside.com/mgallery/board/view/?id=reddesert&no=346239",
+  "https://crimsondb.gg/ko/shops/island-trading-post-7950",
+  "https://crimsondb.gg/ko/shops/island-trading-post-7951",
+  "https://crimsondb.gg/ko/shops/island-trading-post-7952",
+];
+for (const [store, direction, sourceId, merchant, listings] of [
+  ["Satyros", "s", 0, "", [
+    ["PremiumMussels", null, "벨루아 인근에 판매", "홍합"],
+    ["PremiumScallops", null, "벨루아 북쪽에 판매", "가리비"],
+  ]],
+  ["Samora", "b", 1, "", [
+    ["FlintSet", null],
+    ["ToolSet", null, "", "공구 묶음"],
+  ]],
+  ["Xamaca", "s", 2, "루딕", [
+    ["Rosin", 2884], ["ToolSet", 2112], ["FlintSet", 26], ["Sugar", 23],
+    ["Pepper", 22], ["NutritiousJerky", 20], ["Flour", 12],
+  ]],
+  ["Xamaca", "s", 3, "킬리언", [
+    ["WhiteDeerLeather", 7200], ["Compass", 3840], ["Fur", 19], ["Honey", 16],
+    ["Wool", 16], ["Cheese", 13],
+  ]],
+  ["Xamaca", "s", 4, "헤리스", [
+    ["RockSalt", 2304], ["ToolSet", 2112], ["Silk", 35], ["FlintSet", 26], ["Flour", 12],
+  ]],
+]) {
+  const id = "Shop_Trader_" + store;
+  const rows = seaTrade.get(id) || [];
+  for (const [itemId, copper, note, reportedName] of listings) {
+    rows.push({it: IT.findIndex(item => item[0] === itemId), direction, merchant, copper, note, reportedName, sourceId});
+  }
+  seaTrade.set(id, rows);
+}
+const seaRows = s => seaTrade.get(s.id) || [];
+const itemLabel = it => {
+  const [id, name, base] = IT[it];
+  return base == null ? name + " (DB " + fmt(dbCopperByItem.get(id)) + " 동화)" : name + " (" + fmt(base) + ")";
+};
 const DEF = {ox: 32436, oy: 13654, sc: 1.665}; // fitted: faction-node bitmap -> world (25 m residual), then its coastline -> world-map land layer
 const st = {item: -1, sel: -1, tab: "n", memo: {}, px: {}, hold: [], cal: false, ...DEF}; // px: prices the player saw in game, keyed store|s or b|item
 try { const o = JSON.parse(localStorage.getItem("cdtrade") || "{}"); for (const k of (o.v === 2 ? ["tab", "memo", "px", "hold", "ox", "oy", "sc"] : ["tab", "memo"])) if (o[k] != null) st[k] = o[k]; } catch (e) {}
@@ -636,7 +691,12 @@ function drawMap() {
     P.forEach((s, k) => { if (k && s === P[0]) return; routeLines.append(text(px(s.x) - 20 * K, py(s.z) + 5 * K, String(k + 1), 14 * K, true)); }); // visit order
   }
   drawNavigationLine(svg);
-  const rank = s => it < 0 ? 0 : entry(s, "s", it) ? 2 : entry(s, "b", it) ? 1 : 0;
+  const rank = s => {
+    if (it < 0) return 0;
+    const matches = seaRows(s).filter(r => r.it === it && !r.reportedName);
+    if (entry(s, "s", it) || matches.some(r => r.direction === "s")) return 2;
+    return entry(s, "b", it) || matches.some(r => r.direction === "b") ? 1 : 0;
+  };
   ST.map((s, i) => [s, i]).filter(p => p[0].x != null).sort((a, b) => rank(a[0]) - rank(b[0])).forEach(([s, i]) => {
     const cx = px(s.x), cy = py(s.z), r = rank(s), on = i === st.sel;
     const g = sv("g", {tabindex: 0, role: "button", "data-store-pin": i, "aria-label": label(i) + " 상인", style: "cursor:pointer"});
@@ -812,13 +872,31 @@ function zoomAt(f, cx, cy) { // f < 1 zooms in; the client point (cx, cy) stays 
 })();
 
 // ---- store panel
+function seaTradeTable(rows, byItem) {
+  const table = h("table", {}, h("tr", {},
+    h("th", {}, byItem ? "무역소" : "품목"), h("th", {}, "거래"),
+    h("th", {class: "num"}, "DB 가격"), h("th", {}, "출처")));
+  rows.forEach(({storeIndex, it, direction, merchant, copper, note, reportedName, sourceId}) => {
+    const name = byItem ? storeLink(storeIndex)
+      : h("button", {class: "link", type: "button", onclick: () => pickItem(it)}, reportedName || IT[it][1]);
+    table.append(h("tr", {}, h("td", {}, name, merchant ? " · " + merchant : ""),
+      h("td", {}, direction === "s" ? "여기서 산다" : "여기에 판다",
+        reportedName ? h("div", {class: "muted"}, reportedName + " 거래 사례 · 등급 미확인") : null,
+        note ? h("div", {class: "muted"}, note) : null),
+      h("td", {class: "num"}, copper == null ? "미확인" : fmt(copper) + " 동화"),
+      h("td", {}, h("a", {href: seaTradeSources[sourceId], target: "_blank", rel: "noopener noreferrer"},
+        merchant ? "CrimsonDB" : "플레이어 기록"))));
+  });
+  return h("div", {class: "scroll"}, table);
+}
 function renderStore() {
   const i = st.sel; if (i < 0) return;
   const s = ST[i];
   if (s.t === "sea") {
     $("storeTitle").textContent = label(i);
     $("storeBody").replaceChildren(h("p", {class: "sub"}, `해상 무역소 · x ${s.x}, z ${s.z}`),
-      h("p", {class: "muted"}, "거래 품목, 가격 및 재고는 확인 중입니다."));
+      seaTradeTable(seaRows(s), false),
+      h("p", {class: "sub"}, "인게임 현재가와 재고는 미확인입니다."));
     return;
   }
   $("storeTitle").textContent = (place(s) ? place(s) + " · " : "") + (s.t === "m" ? (PLACE_KO[s.n] ? "무역 관리인" : "교역 관리인 " + s.id) : s.t === "r" ? "왕실 납품지" : s.id + "번 무역 상인");
@@ -865,16 +943,27 @@ $("pxClear").addEventListener("click", e => { const b = e.currentTarget; // two 
 function renderItem() {
   const it = st.item;
   if (it < 0) { $("itemTitle").textContent = "품목별 교역소"; $("itemBody").replaceChildren(h("p", {class: "sub"}, "위에서 품목을 고르면 파는 곳과 사 주는 곳이 가격순으로 나옵니다.")); return; }
-  $("itemTitle").textContent = IT[it][1] + " · 기준가 " + fmt(IT[it][2]);
+  const [id, name, base] = IT[it];
+  $("itemTitle").textContent = base == null
+    ? name + " · DB 표시가 " + fmt(dbCopperByItem.get(id)) + " 동화"
+    : name + " · 기준가 " + fmt(base);
+  const sea = ST.flatMap((s, storeIndex) => seaRows(s).filter(r => r.it === it).map(r => ({...r, storeIndex})));
   const mk = (list, head, k) => {
     if (!list.length) return h("p", {class: "muted"}, "해당 교역소가 없습니다.");
     const t = h("table", {}, h("tr", {}, h("th", {}, head), h("th", {class: "num"}, "가격"), h("th", {class: "num"}, "수량"), h("th", {}, "지역")));
     list.forEach(([i, e]) => t.append(h("tr", {}, h("td", {}, storeLink(i)), h("td", {class: "num"}, shown(ST[i], k, e)), h("td", {class: "num"}, qf(e[3])), h("td", {class: "muted"}, regionName(ST[i].r) || "미확인"))));
     return h("div", {class: "scroll"}, t);
   };
-  $("itemBody").replaceChildren(h("p", {class: "sub"}, IT[it][0]), h("div", {class: "two"},
-    h("div", {}, h("p", {class: "sub"}, h("span", {class: "tag buy"}, "파는 곳"), " 싼 순"), mk(sellers(it), "교역소", "s")),
-    h("div", {}, h("p", {class: "sub"}, h("span", {class: "tag sell"}, "사 주는 곳"), " 비싼 순"), mk(buyers(it), "교역소", "b"))));
+  const landSellers = sellers(it), landBuyers = buyers(it);
+  const body = [];
+  if (landSellers.length || landBuyers.length) {
+    body.push(h("div", {class: "two"},
+      h("div", {}, h("p", {class: "sub"}, h("span", {class: "tag buy"}, "파는 곳"), " 싼 순"), mk(landSellers, "교역소", "s")),
+      h("div", {}, h("p", {class: "sub"}, h("span", {class: "tag sell"}, "사 주는 곳"), " 비싼 순"), mk(landBuyers, "교역소", "b"))));
+  }
+  if (sea.length) body.push(h("h3", {}, "해상 무역 거래 자료"), seaTradeTable(sea, true));
+  if (!body.length) body.push(h("p", {class: "sub"}, "등록된 무역소가 없습니다."));
+  $("itemBody").replaceChildren(...body);
 }
 
 // ---- deals
@@ -1027,7 +1116,7 @@ function renderRoutes() {
   routeCards.clear();
   const msg = s => list.append(h("p", {class: "route-empty"}, s));
   const seaEndpoint = [$("rFrom"), $("rTo")].some(menu => ST[+menu.value]?.t === "sea");
-  if (seaEndpoint) msg("해상 무역소 거래 자료 확인 중 · 지도 점선은 출발지와 도착지를 잇는 직선입니다.");
+  if (seaEndpoint) msg("해상 거래 자료는 무역소 상세에서 볼 수 있습니다. 지도 점선은 두 지점을 잇는 직선입니다.");
   else if (!rows.length) msg(via ? (+$("rFrom").value < 0 ? "도착지를 쓰려면 출발지를 먼저 고르세요." : "출발지와 도착지가 같습니다.") : "조건에 맞는 루트가 없습니다. 자금이나 거리 제한을 늘리거나 들르는 곳 수를 줄여 보세요.");
   topR = rows.slice(0, +$("rTop").value);
 
@@ -1272,7 +1361,7 @@ function renderCard() {
   const i = st.card; if (!(i >= 0)) return;
   const s = ST[i], row = (key, cls, name) => s[key].length ? h("p", {class: "sub"}, h("span", {class: "tag " + cls}, name), " " + s[key].slice(0, 3).map(e => IT[e[0]][1] + " " + (currentPrice(s, key, e) != null ? fmt(currentPrice(s, key, e)) : rng(e))).join(", ") + (s[key].length > 3 ? " 외 " + (s[key].length - 3) + "개" : "")) : null;
   $("card").replaceChildren(h("button", {class: "x", type: "button", "aria-label": "카드 닫기", onclick: () => { st.card = -1; placeCard(); }}, "✕"),
-    h("strong", {}, label(i)), h("p", {class: "sub"}, s.t === "sea" ? "해상 무역소 · 거래 정보 확인 중" : s.r ? regionName(s.r) + " 지역" : "지역 미확인"), row("s", "buy", "산다"), row("b", "sell", "판다"),
+    h("strong", {}, label(i)), h("p", {class: "sub"}, s.t === "sea" ? "해상 무역소 · 거래 자료 " + seaRows(s).length + "건" : s.r ? regionName(s.r) + " 지역" : "지역 미확인"), row("s", "buy", "산다"), row("b", "sell", "판다"),
     h("div", {class: "card-actions"},
       h("button", {type: "button", "aria-pressed": +$("rFrom").value === i, onclick: () => setMapEndpoint(i, "rFrom")}, "출발지로 설정"),
       h("button", {type: "button", "aria-pressed": +$("rTo").value === i, onclick: () => setMapEndpoint(i, "rTo")}, "도착지로 설정"),
@@ -1378,7 +1467,7 @@ setupStoreSearch();
 
 const sel = $("item");
 sel.append(new Option("전체 보기", -1));
-IT.forEach((x, i) => sel.append(new Option(x[1] + " (" + fmt(x[2]) + ")", i)));
+IT.forEach((_, i) => sel.append(new Option(itemLabel(i), i)));
 sel.addEventListener("change", () => { st.line = null; pickItem(+sel.value); });
 $("tabN").addEventListener("click", () => { st.tab = "n"; save(); renderDeals(); });
 $("tabS").addEventListener("click", () => { st.tab = "s"; save(); renderDeals(); });

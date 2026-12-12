@@ -132,7 +132,11 @@ td:first-child{white-space:nowrap}
 .card .x{position:absolute;top:6px;right:6px;width:28px;height:28px;padding:0;border:0;background:none;color:var(--ink2)}
 .help summary{font-size:13px;font-weight:500;color:var(--ink2)}
 .help{margin-bottom:10px}
-#holdDetail h3{font-size:14px;margin:14px 0 6px}
+#holdDetail h3,#holdRoute h3{font-size:14px;margin:14px 0 6px}
+#holdRoute h4{font-size:13px;margin:12px 0 4px}
+#holdRoute ol{padding-inline-start:24px;margin-block:8px}
+#holdRoute .bar{margin-block:8px}
+#holdRouteMap[hidden],#routeRankMarkers[hidden],#navigationOverlay[hidden]{display:none}
 .route-detail h3{font-size:14px;margin:12px 0 6px}
 .route-detail>button{margin-top:10px}
 @media (max-width:760px){
@@ -229,12 +233,14 @@ ul.notes li+li{margin-top:4px}
       </section>
       <section id="holdSec">
         <h2>보유 화물 팔 곳 찾기</h2>
-        <p class="sub">지금 수레나 말에 실은 품목과 수량을 적으면, 어느 무역소에 팔 때 가장 많이 받는지 보여 줍니다. 무역소가 사 주는 수량까지만 계산합니다.</p>
+        <p class="sub">품목과 수량을 적고 현재 위치를 선택하면, 무역소별 매입 한도를 반영한 최고가 판매 경로를 보여줍니다.</p>
         <div id="holdRows"></div>
         <div class="bar rbar" style="margin-bottom:8px">
           <button id="holdAdd" type="button">품목 추가</button>
           <label>현재 위치 <select id="holdFrom"></select></label>
         </div>
+        <div id="holdRoute" hidden></div>
+        <h3 id="holdSingleTitle" hidden>한 곳에 팔 때</h3>
         <div class="scroll"><table id="holdTbl"></table></div>
         <div id="holdDetail"></div>
       </section>
@@ -676,6 +682,8 @@ function drawMap() {
     routeLines.append(sv("polyline", {points: linePts(P), fill: "none", stroke: HALO, "stroke-width": (on ? 7 : 5) * K, "stroke-linejoin": "round", "stroke-linecap": "round"}));
     routeLines.append(sv("polyline", {points: linePts(P), fill: "none", stroke: c, "stroke-width": (on ? 5 : 3) * K, "stroke-linejoin": "round", "stroke-linecap": "round"}));
   });
+  const rankMarkers = sv("g", {id: "routeRankMarkers"});
+  svg.append(rankMarkers);
   topR.forEach((r, n) => {
     const a = ST[r.path[0]], b = ST[r.path[1]], cx = (px(a.x) + px(b.x)) / 2, cy = (py(a.z) + py(b.z)) / 2;
     const g = sv("g", {style: "cursor:pointer", role: "button", tabindex: 0, "aria-label": (n + 1) + "위 루트"});
@@ -683,14 +691,16 @@ function drawMap() {
     g.append(sv("text", {x: cx, y: cy + 4.5 * K, "font-size": 12 * K, "font-weight": 700, fill: "#fff", "text-anchor": "middle", "pointer-events": "none"}, String(n + 1)));
     g.addEventListener("click", () => { if (!st.cal) showRoute(r); });
     g.addEventListener("keydown", e => { if (e.key === "Enter") showRoute(r); });
-    svg.append(g);
+    rankMarkers.append(g);
   });
   if (st.line && !topR.some(r => r.path === st.line)) {
     const P = st.line.map(i => ST[i]).filter(s => s.x != null);
     routeLines.append(sv("polyline", {points: linePts(P), fill: "none", stroke: INK, "stroke-width": 2 * K, "stroke-dasharray": `${6 * K} ${4 * K}`, "stroke-linejoin": "round"}));
     P.forEach((s, k) => { if (k && s === P[0]) return; routeLines.append(text(px(s.x) - 20 * K, py(s.z) + 5 * K, String(k + 1), 14 * K, true)); }); // visit order
   }
-  drawNavigationLine(svg);
+  const navigation = sv("g", {id: "navigationOverlay"});
+  svg.append(navigation);
+  drawNavigationLine(navigation);
   const rank = s => {
     if (it < 0) return 0;
     const matches = seaRows(s).filter(r => r.it === it && !r.reportedName);
@@ -711,7 +721,7 @@ function drawMap() {
     svg.append(g);
   });
   svg.append(sv("g", {id: "storeLabels", "pointer-events": "none", "aria-hidden": "true"}));
-  drawNavigationEndpoints(svg);
+  drawNavigationEndpoints(navigation);
   $("calval").textContent = `원점 ${Math.round(st.ox)}, ${Math.round(st.oy)} · 배율 ${st.sc.toFixed(2)}`;
   placeCard(); drawHover();
 }
@@ -723,8 +733,9 @@ function drawStoreLabels() {
   if (!layer) return;
   layer.replaceChildren();
 
-  const primary = [st.pinHover, st.sel, +$("rFrom").value, +$("rTo").value];
-  const route = st.hover || st.line || [];
+  const primary = [st.pinHover, st.sel];
+  if ($("holdSec").hidden) primary.push(+$("rFrom").value, +$("rTo").value);
+  const route = st.hover || ($("holdSec").hidden ? st.line : st.holdSelected || st.holdPlan?.path) || [];
   const detailed = vb.w <= 1500 && K <= 2.5;
   const nearby = detailed ? LOC.slice().sort((a, b) => (ST[a].t === "s") - (ST[b].t === "s")) : [];
   const order = new Set([...primary, ...route, ...nearby]);
@@ -782,12 +793,16 @@ function cargoPreviewActive() {
 function drawHover() {
   const svg = $("map");
   const cargoOnly = cargoPreviewActive();
-  svg.querySelector("#routeLines")?.toggleAttribute("hidden", cargoOnly);
+  const inHold = !$("holdSec").hidden && !$("app").classList.contains("closed");
+  svg.querySelector("#routeLines")?.toggleAttribute("hidden", cargoOnly || inHold);
+  svg.querySelector("#routeRankMarkers")?.toggleAttribute("hidden", inHold);
+  svg.querySelector("#navigationOverlay")?.toggleAttribute("hidden", inHold);
+  drawHoldRoute(svg, inHold);
   drawStoreLabels();
   let g = svg.querySelector("#hov");
   if (!g) { g = sv("g", {id: "hov", "pointer-events": "none"}); svg.append(g); }
   g.replaceChildren();
-  const P = (st.hover || []).map(i => ST[i]).filter(s => s.x != null);
+  const P = (st.hover || (inHold ? st.holdSelected : null) || []).map(i => ST[i]).filter(s => s.x != null);
   if (!P.length) return;
   const line = (stroke, w) => sv("polyline", {points: linePts(P), fill: "none", stroke, "stroke-width": w * K, "stroke-linejoin": "round", "stroke-linecap": "round"});
   if (P.length > 1) g.append(line(INK, 8), line("#ffd76a", 5));
@@ -1186,6 +1201,130 @@ function renderRouteDetail(r) {
 }
 
 // ---- holdings: where to sell what is already loaded
+function planHoldSale(have, rows, from, distance) {
+  const stops = new Map();
+  const left = [];
+  let total = 0;
+  for (const [it, qty] of have) {
+    const buyers = rows.flatMap(r => {
+      const sale = r.list.find(x => x.it === it);
+      return sale ? [{i: r.i, d: r.d, sale}] : [];
+    });
+    buyers.sort((a, b) => b.sale.p - a.sale.p
+      || Number(stops.has(b.i)) - Number(stops.has(a.i)) || a.d - b.d);
+    let remaining = qty;
+    for (const {i, sale} of buyers) {
+      if (!remaining) break;
+      const n = Math.min(remaining, sale.n);
+      if (!stops.has(i)) stops.set(i, {i, list: [], total: 0});
+      const stop = stops.get(i);
+      stop.list.push({...sale, n});
+      stop.total += n * sale.p;
+      total += n * sale.p;
+      remaining -= n;
+    }
+    if (remaining) left.push([it, remaining]);
+  }
+
+  // Prices and limits are independent of visit order. Visit the closest pending stop from each point.
+  const ordered = [];
+  let current = from;
+  let length = 0;
+  while (stops.size) {
+    const nearest = [...stops.values()].reduce((a, b) => distance(current, b.i) < distance(current, a.i) ? b : a);
+    length += distance(current, nearest.i);
+    current = nearest.i;
+    ordered.push(nearest);
+    stops.delete(current);
+  }
+  return {from, ordered, path: [from, ...ordered.map(r => r.i).filter(i => i !== from)], total, length, left};
+}
+
+function drawHoldRoute(svg, visible) {
+  let group = $("holdRouteMap");
+  const plan = visible && !st.hover && !st.holdSelected && st.holdPlan?.ordered.length ? st.holdPlan : null;
+  if (!plan) {
+    if (group) group.setAttribute("hidden", "");
+    return;
+  }
+  if (!group) {
+    group = sv("g", {id: "holdRouteMap", "pointer-events": "none"});
+    svg.append(group);
+  }
+  group.removeAttribute("hidden");
+  if (group.plan === plan) return;
+  group.plan = plan;
+  group.replaceChildren();
+  const color = "#63d6ff";
+  for (let i = 1; i < plan.path.length; i++) {
+    const a = ST[plan.path[i - 1]], b = ST[plan.path[i]];
+    const road = legPts(a, b);
+    const points = road || [[px(a.x), py(a.z)], [px(b.x), py(b.z)]];
+    const attrs = {points: points.map(p => p.join(",")).join(" "), fill: "none", "stroke-linejoin": "round", "stroke-linecap": "round"};
+    if (!road) attrs["stroke-dasharray"] = (8 * K) + " " + (5 * K);
+    group.append(sv("polyline", {...attrs, stroke: INK, "stroke-width": 7 * K}),
+      sv("polyline", {...attrs, stroke: color, "stroke-width": 4 * K}));
+  }
+  const mark = (i, value) => {
+    const s = ST[i], cx = px(s.x), cy = py(s.z);
+    group.append(sv("circle", {cx, cy, r: 10 * K, fill: INK, stroke: color, "stroke-width": 2 * K}),
+      sv("text", {x: cx, y: cy + 4 * K, fill: "#fff", "text-anchor": "middle", "font-size": 11 * K, "font-weight": 700}, value));
+  };
+  if (plan.ordered[0].i !== plan.from) mark(plan.from, "출발");
+  plan.ordered.forEach((stop, i) => mark(stop.i, String(i + 1)));
+}
+
+function fitHoldRoute(path) {
+  const r = box();
+  if (!r.width || !r.height) return;
+  const xs = path.map(i => px(ST[i].x)), ys = path.map(i => py(ST[i].z));
+  const left = Math.min(...xs), right = Math.max(...xs), top = Math.min(...ys), bottom = Math.max(...ys);
+  const aspect = r.width / r.height;
+  vb.w = Math.min(maxW(), Math.max(W / 8, right - left + 160, (bottom - top + 160) * aspect));
+  vb.h = vb.w / aspect;
+  vb.x = (left + right - vb.w) / 2;
+  vb.y = (top + bottom - vb.h) / 2;
+  setView();
+}
+
+function renderHoldPlan(have, rows, from) {
+  const panel = $("holdRoute");
+  panel.replaceChildren();
+  panel.hidden = !have.length;
+  const distance = (i, j) => i === j ? 0 : dist(ST[i], ST[j]);
+  st.holdPlan = from < 0 || !have.length ? null : planHoldSale(have,
+    rows.filter(r => Number.isFinite(r.d)), from, distance);
+  const plan = st.holdPlan;
+  if (panel.hidden) return;
+  panel.append(h("h3", {}, "최고가 판매 경로"));
+  if (!plan || !plan.ordered.length) {
+    panel.append(h("p", {class: "sub"}, plan
+      ? "경로를 계산할 수 있는 매입처가 없습니다."
+      : "현재 위치를 선택하면 방문 순서가 표시됩니다."));
+    return;
+  }
+  const stops = plan.ordered.map(stop => h("li", {},
+    h("h4", {}, storeLink(stop.i), stop.i === from ? " · 현재 위치" : ""),
+    h("p", {class: "sub"}, stop.list.map(x => IT[x.it][1] + " " + fmt(x.n) + "개 × " + fmt(x.p)).join(" · ")),
+    h("b", {class: "pos"}, fmt(stop.total))));
+  const focusRoute = () => {
+    st.holdSelected = null;
+    st.hover = null;
+    fitHoldRoute(plan.path);
+  };
+  panel.append(
+    h("div", {class: "bar"},
+      h("span", {}, "예상 판매액 ", h("b", {class: "pos"}, fmt(plan.total))),
+      h("span", {}, "예상 거리 " + km(plan.length)),
+      h("button", {type: "button", onclick: focusRoute}, "지도에서 경로 보기")),
+    h("p", {class: "sub"}, "출발 · " + label(from)),
+    h("ol", {}, ...stops),
+    h("p", {class: "sub"}, plan.left.length
+      ? "남는 화물 · " + plan.left.map(([it, qty]) => IT[it][1] + " " + fmt(qty) + "개").join(", ")
+      : "보유 화물을 모두 팔 수 있습니다."),
+    h("p", {class: "sub"}, "현재가가 있는 곳은 해당 가격을, 그 외에는 시세 범위의 중간값을 적용합니다."));
+}
+
 function renderHoldRows() {
   $("holdRows").replaceChildren(...st.hold.map((r, n) => {
     const s = h("select", {"aria-label": "보유 품목"}); IT.forEach(x => s.append(new Option(x[1], x[0]))); s.value = r[0];
@@ -1198,17 +1337,26 @@ function renderHoldRows() {
 }
 function renderHold() {
   const t = $("holdTbl"), from = +$("holdFrom").value; $("holdDetail").replaceChildren(); t.replaceChildren();
+  st.holdSelected = null;
+  if (!$("holdSec").hidden) st.hover = null;
   const sum = {}; for (const [k, q] of st.hold) { const it = IT.findIndex(x => x[0] === k); if (it >= 0 && q > 0) sum[it] = (sum[it] || 0) + q; }
   const have = Object.entries(sum).map(([it, q]) => [+it, q]);
-  if (!have.length) return;
+  $("holdSingleTitle").hidden = !have.length;
+  if (!have.length) {
+    renderHoldPlan(have, [], from);
+    if (!$("holdSec").hidden) drawHover();
+    return;
+  }
   const rows = [];
   ST.forEach((s, i) => {
     const list = []; let total = 0;
-    for (const [it, q] of have) { const e = entry(s, "b", it); if (!e) continue; const n = Math.min(q, e[3]), p = val(s, "b", e); list.push({it, n, q, p, e}); total += n * p; }
+    for (const [it, q] of have) { const e = entry(s, "b", it); if (!e) continue; const n = Math.min(q, e[3]), p = val(s, "b", e); if (!(n > 0 && p > 0 && Number.isFinite(p))) continue; list.push({it, n, q, p, e}); total += n * p; }
     if (!list.length) return;
     const d = from < 0 ? null : dist(ST[from], s);
     rows.push({i, list, total, d, perkm: d == null ? null : total / Math.max(d / 1000, 0.2)});
   });
+  renderHoldPlan(have, rows, from);
+  if (!$("holdSec").hidden) drawHover();
   rows.sort((a, b) => b.total - a.total);
   t.append(h("tr", {}, h("th", {}, "무역소"), h("th", {class: "num"}, "받는 금액"), h("th", {class: "num"}, "팔리는 품목"), h("th", {class: "num"}, "거리"), h("th", {class: "num"}, "km당")));
   if (!rows.length) t.append(h("tr", {}, h("td", {colspan: 5, class: "muted"}, "이 품목을 사 주는 무역소가 없습니다.")));
@@ -1218,7 +1366,9 @@ function renderHold() {
     h("td", {class: "num"}, km(r.d)), h("td", {class: "num"}, r.perkm == null ? "–" : fmt(r.perkm)))));
 }
 function showHold(r, have, from) {
-  st.line = from < 0 ? null : [from, r.i]; st.sel = r.i; drawMap();
+  st.holdSelected = from < 0 || from === r.i ? [r.i] : [from, r.i];
+  st.sel = r.i;
+  drawMap();
   const t = h("table", {}, h("tr", {}, h("th", {}, "품목"), h("th", {class: "num"}, "팔리는 수량"), h("th", {class: "num"}, "단가"), h("th", {class: "num"}, "금액")));
   r.list.forEach(x => t.append(h("tr", {}, h("td", {}, IT[x.it][1]), h("td", {class: "num"}, fmt(x.n) + " / " + fmt(x.q)), h("td", {class: "num"}, shown(ST[r.i], "b", x.e)), h("td", {class: "num pos"}, fmt(x.n * x.p)))));
   const left = have.map(([it, q]) => { const x = r.list.find(y => y.it === it); return [it, q - (x ? x.n : 0)]; }).filter(p => p[1] > 0);
@@ -1515,7 +1665,10 @@ $("rRoad").addEventListener("change", () => { drawMap(); renderAll(); });
 [...new Set(LAND_STORES.map(i => ST[i].r).filter(Boolean))].sort().forEach(r => $("rReg").append(new Option(regionName(r) + " (" + LOC.filter(i => ST[i].r === r).length + "곳)", r)));
 IT.map((x, i) => [x[1], i]).sort((a, b) => a[0].localeCompare(b[0], "ko")).forEach(([n, i]) => $("rItem").append(new Option(n, i)));
 $("holdFrom").append(new Option("선택 안 함", -1)); LAND_STORES.forEach(i => $("holdFrom").append(new Option(label(i), i)));
-$("holdFrom").addEventListener("change", renderHold);
+$("holdFrom").addEventListener("change", () => {
+  renderHold();
+  if (st.holdPlan?.ordered.length) fitHoldRoute(st.holdPlan.path);
+});
 drawMap(); renderDeals(); renderRoyal(); renderRoutes(); pxCount(); renderHoldRows(); renderHold();
 
 </script>

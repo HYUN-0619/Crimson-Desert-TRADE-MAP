@@ -134,6 +134,7 @@ td:first-child{white-space:nowrap}
 .help{margin-bottom:10px}
 #holdDetail h3,#holdRoute h3{font-size:14px;margin:14px 0 6px}
 #holdRoute h4{font-size:13px;margin:12px 0 4px}
+#holdRoute ol{padding-inline-start:24px;margin-block:8px}
 #holdRoute .bar{margin-block:8px}
 #holdRouteMap[hidden],#routeRankMarkers[hidden],#navigationOverlay[hidden]{display:none}
 .route-detail h3{font-size:14px;margin:12px 0 6px}
@@ -232,14 +233,14 @@ ul.notes li+li{margin-top:4px}
       </section>
       <section id="holdSec">
         <h2>보유 화물 팔 곳 찾기</h2>
-        <p class="sub">품목과 수량을 적고 현재 위치를 선택하면, 보유 화물 전량을 한 곳에 팔 때 가장 많이 받을 수 있는 경로를 보여줍니다.</p>
+        <p class="sub">품목과 수량을 적고 현재 위치를 선택하면, 무역소별 매입 한도를 반영한 최고가 판매 경로를 보여줍니다.</p>
         <div id="holdRows"></div>
         <div class="bar rbar" style="margin-bottom:8px">
           <button id="holdAdd" type="button">품목 추가</button>
           <label>현재 위치 <select id="holdFrom"></select></label>
         </div>
         <div id="holdRoute" hidden></div>
-        <h3 id="holdSingleTitle" hidden>무역소별 판매액 비교</h3>
+        <h3 id="holdSingleTitle" hidden>한 곳에 팔 때</h3>
         <div class="scroll"><table id="holdTbl"></table></div>
         <div id="holdDetail"></div>
       </section>
@@ -1227,19 +1228,48 @@ function renderRouteDetail(r) {
 }
 
 // ---- holdings: where to sell what is already loaded
-function planHoldSale(have, rows, from) {
-  if (from < 0 || !have.length) return null;
-  let best = null;
-  for (const buyer of rows) {
-    if (!Number.isFinite(buyer.d) || buyer.list.length !== have.length || buyer.list.some(x => x.n < x.q)) continue;
-    if (!best || buyer.total > best.total || (buyer.total === best.total && buyer.d < best.d)) best = buyer;
+function planHoldSale(have, rows, from, distance) {
+  const stops = new Map();
+  const left = [];
+  let total = 0;
+  for (const [it, qty] of have) {
+    const buyers = rows.flatMap(r => {
+      const sale = r.list.find(x => x.it === it);
+      return sale ? [{i: r.i, d: r.d, sale}] : [];
+    });
+    buyers.sort((a, b) => b.sale.p - a.sale.p
+      || Number(stops.has(b.i)) - Number(stops.has(a.i)) || a.d - b.d);
+    let remaining = qty;
+    for (const {i, sale} of buyers) {
+      if (!remaining) break;
+      const n = Math.min(remaining, sale.n);
+      if (!stops.has(i)) stops.set(i, {i, list: [], total: 0});
+      const stop = stops.get(i);
+      stop.list.push({...sale, n});
+      stop.total += n * sale.p;
+      total += n * sale.p;
+      remaining -= n;
+    }
+    if (remaining) left.push([it, remaining]);
   }
-  return best ? {...best, path: from === best.i ? [from] : [from, best.i]} : null;
+
+  // Prices and limits are independent of visit order. Visit the closest pending stop from each point.
+  const ordered = [];
+  let current = from;
+  let length = 0;
+  while (stops.size) {
+    const nearest = [...stops.values()].reduce((a, b) => distance(current, b.i) < distance(current, a.i) ? b : a);
+    length += distance(current, nearest.i);
+    current = nearest.i;
+    ordered.push(nearest);
+    stops.delete(current);
+  }
+  return {from, ordered, path: [from, ...ordered.map(r => r.i).filter(i => i !== from)], total, length, left};
 }
 
 function drawHoldRoute(svg, visible) {
   let group = $("holdRouteMap");
-  const plan = visible && !st.hover && !st.holdSelected ? st.holdPlan : null;
+  const plan = visible && !st.hover && !st.holdSelected && st.holdPlan?.ordered.length ? st.holdPlan : null;
   if (!plan) {
     if (group) group.setAttribute("hidden", "");
     return;
@@ -1253,9 +1283,8 @@ function drawHoldRoute(svg, visible) {
   group.plan = plan;
   group.replaceChildren();
   const color = "#63d6ff";
-  const [from, to] = plan.path;
-  if (to != null) {
-    const a = ST[from], b = ST[to];
+  for (let i = 1; i < plan.path.length; i++) {
+    const a = ST[plan.path[i - 1]], b = ST[plan.path[i]];
     const road = legPts(a, b);
     const points = road || [[px(a.x), py(a.z)], [px(b.x), py(b.z)]];
     const attrs = {points: points.map(p => p.join(",")).join(" "), fill: "none", "stroke-linejoin": "round", "stroke-linecap": "round"};
@@ -1268,8 +1297,8 @@ function drawHoldRoute(svg, visible) {
     group.append(sv("circle", {cx, cy, r: 10 * K, fill: INK, stroke: color, "stroke-width": 2 * K}),
       sv("text", {x: cx, y: cy + 4 * K, fill: "#fff", "text-anchor": "middle", "font-size": 11 * K, "font-weight": 700}, value));
   };
-  if (to != null) mark(from, "출발");
-  mark(plan.i, "판매");
+  if (plan.ordered[0].i !== plan.from) mark(plan.from, "출발");
+  plan.ordered.forEach((stop, i) => mark(stop.i, String(i + 1)));
 }
 
 function fitHoldRoute(path) {
@@ -1289,15 +1318,22 @@ function renderHoldPlan(have, rows, from) {
   const panel = $("holdRoute");
   panel.replaceChildren();
   panel.hidden = !have.length;
-  const plan = st.holdPlan = planHoldSale(have, rows, from);
+  const distance = (i, j) => i === j ? 0 : dist(ST[i], ST[j]);
+  st.holdPlan = from < 0 || !have.length ? null : planHoldSale(have,
+    rows.filter(r => Number.isFinite(r.d)), from, distance);
+  const plan = st.holdPlan;
   if (panel.hidden) return;
-  panel.append(h("h3", {}, "최고가 일괄 판매 경로"));
-  if (!plan) {
-    panel.append(h("p", {class: "sub"}, from < 0
-      ? "현재 위치를 선택하면 추천 판매처를 확인할 수 있습니다."
-      : "보유 화물 전량을 한 번에 매입하고 지도에서 위치를 확인할 수 있는 무역소가 없습니다."));
+  panel.append(h("h3", {}, "최고가 판매 경로"));
+  if (!plan || !plan.ordered.length) {
+    panel.append(h("p", {class: "sub"}, plan
+      ? "경로를 계산할 수 있는 매입처가 없습니다."
+      : "현재 위치를 선택하면 방문 순서가 표시됩니다."));
     return;
   }
+  const stops = plan.ordered.map(stop => h("li", {},
+    h("h4", {}, storeLink(stop.i), stop.i === from ? " · 현재 위치" : ""),
+    h("p", {class: "sub"}, stop.list.map(x => IT[x.it][1] + " " + fmt(x.n) + "개 × " + fmt(x.p)).join(" · ")),
+    h("b", {class: "pos"}, fmt(stop.total))));
   const focusRoute = () => {
     st.holdSelected = null;
     st.hover = null;
@@ -1306,11 +1342,13 @@ function renderHoldPlan(have, rows, from) {
   panel.append(
     h("div", {class: "bar"},
       h("span", {}, "예상 판매액 ", h("b", {class: "pos"}, fmt(plan.total))),
-      h("span", {}, "예상 거리 " + km(plan.d)),
+      h("span", {}, "예상 거리 " + km(plan.length)),
       h("button", {type: "button", onclick: focusRoute}, "지도에서 경로 보기")),
     h("p", {class: "sub"}, "출발 · " + label(from)),
-    h("h4", {}, "판매처 · ", storeLink(plan.i), plan.i === from ? " · 현재 위치" : ""),
-    h("p", {class: "sub"}, plan.list.map(x => IT[x.it][1] + " " + fmt(x.n) + "개 × " + fmt(x.p)).join(" · ")),
+    h("ol", {}, ...stops),
+    h("p", {class: "sub"}, plan.left.length
+      ? "남는 화물 · " + plan.left.map(([it, qty]) => IT[it][1] + " " + fmt(qty) + "개").join(", ")
+      : "보유 화물을 모두 팔 수 있습니다."),
     h("p", {class: "sub"}, "현재가가 있는 곳은 해당 가격을, 그 외에는 시세 범위의 중간값을 적용합니다."));
 }
 
@@ -1341,7 +1379,7 @@ function renderHold() {
     const list = []; let total = 0;
     for (const [it, q] of have) { const e = entry(s, "b", it); if (!e) continue; const n = Math.min(q, e[3]), p = val(s, "b", e); if (!(n > 0 && p > 0 && Number.isFinite(p))) continue; list.push({it, n, q, p, e}); total += n * p; }
     if (!list.length) return;
-    const d = from < 0 ? null : from === i ? 0 : dist(ST[from], s);
+    const d = from < 0 ? null : dist(ST[from], s);
     rows.push({i, list, total, d, perkm: d == null ? null : total / Math.max(d / 1000, 0.2)});
   });
   renderHoldPlan(have, rows, from);
@@ -1657,7 +1695,7 @@ IT.map((x, i) => [x[1], i]).sort((a, b) => a[0].localeCompare(b[0], "ko")).forEa
 $("holdFrom").append(new Option("선택 안 함", -1)); LAND_STORES.forEach(i => $("holdFrom").append(new Option(label(i), i)));
 $("holdFrom").addEventListener("change", () => {
   renderHold();
-  if (st.holdPlan) fitHoldRoute(st.holdPlan.path);
+  if (st.holdPlan?.ordered.length) fitHoldRoute(st.holdPlan.path);
 });
 drawMap(); renderDeals(); renderRoyal(); renderRoutes(); pxCount(); renderHoldRows(); renderHold();
 

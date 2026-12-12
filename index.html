@@ -811,6 +811,24 @@ function drawHover() {
     if (P.length > 1) g.append(text(cx - 26 * K, cy + 6 * K, String(k + (st.hoverStart || 1)), 16 * K, true)); });
 }
 const row = (path, ...cells) => { const tr = h("tr", {}, ...cells); tr._path = path; return tr; }; // a table row that previews its route on hover
+function showPriceHoverPosition(storeIndex) {
+  // Pan only when a price result is off screen, and return to the original view on exit.
+  const before = st.priceHoverView;
+  const origin = before || {x: vb.x, y: vb.y};
+  vb.x = origin.x;
+  vb.y = origin.y;
+  st.priceHoverView = null;
+  const s = ST[storeIndex];
+  if (s?.x != null && box().width && box().height) {
+    const x = px(s.x), y = py(s.z);
+    if (x < vb.x || x > vb.x + vb.w || y < vb.y || y > vb.y + vb.h) {
+      st.priceHoverView = origin;
+      vb.x = x - vb.w / 2;
+      vb.y = y - vb.h / 2;
+    }
+  }
+  if (before || st.priceHoverView) { clampView(); applyView(); }
+}
 function previewRow(target) {
   const current = target instanceof Element && $("pane").contains(target) ? target : null;
   const source = cargoPreviewActive() ? current?.closest("[data-cargo-start]")
@@ -818,6 +836,8 @@ function previewRow(target) {
   const path = source?._path || null;
   if (path === st.hover) return;
   st.hover = path;
+  const priceStore = source && $("itemBody").contains(source) ? path?.[0] : undefined;
+  if (priceStore != null || st.priceHoverView) showPriceHoverPosition(priceStore);
   st.hoverStart = Number(source?.dataset.cargoStart) || 1;
   drawHover();
 }
@@ -894,13 +914,15 @@ function seaTradeTable(rows, byItem) {
   rows.forEach(({storeIndex, it, direction, merchant, copper, note, reportedName, sourceId}) => {
     const name = byItem ? storeLink(storeIndex)
       : h("button", {class: "link", type: "button", onclick: () => pickItem(it)}, reportedName || IT[it][1]);
-    table.append(h("tr", {}, h("td", {}, name, merchant ? " · " + merchant : ""),
+    const tr = byItem ? row([storeIndex]) : h("tr", {});
+    tr.append(h("td", {}, name, merchant ? " · " + merchant : ""),
       h("td", {}, direction === "s" ? "여기서 산다" : "여기에 판다",
         reportedName ? h("div", {class: "muted"}, reportedName + " 거래 사례 · 등급 미확인") : null,
         note ? h("div", {class: "muted"}, note) : null),
       h("td", {class: "num"}, copper == null ? "미확인" : fmt(copper) + " 동화"),
       h("td", {}, h("a", {href: seaTradeSources[sourceId], target: "_blank", rel: "noopener noreferrer"},
-        merchant ? "CrimsonDB" : "플레이어 기록"))));
+        merchant ? "CrimsonDB" : "플레이어 기록")));
+    table.append(tr);
   });
   return h("div", {class: "scroll"}, table);
 }
@@ -956,6 +978,7 @@ $("pxClear").addEventListener("click", e => { const b = e.currentTarget; // two 
 
 // ---- item panel
 function renderItem() {
+  if (!$("itemSec").hidden && st.hover) previewRow(null);
   const it = st.item;
   if (it < 0) { $("itemTitle").textContent = "품목별 교역소"; $("itemBody").replaceChildren(h("p", {class: "sub"}, "위에서 품목을 고르면 파는 곳과 사 주는 곳이 가격순으로 나옵니다.")); return; }
   const [id, name, base] = IT[it];
@@ -966,7 +989,9 @@ function renderItem() {
   const mk = (list, head, k) => {
     if (!list.length) return h("p", {class: "muted"}, "해당 교역소가 없습니다.");
     const t = h("table", {}, h("tr", {}, h("th", {}, head), h("th", {class: "num"}, "가격"), h("th", {class: "num"}, "수량"), h("th", {}, "지역")));
-    list.forEach(([i, e]) => t.append(h("tr", {}, h("td", {}, storeLink(i)), h("td", {class: "num"}, shown(ST[i], k, e)), h("td", {class: "num"}, qf(e[3])), h("td", {class: "muted"}, regionName(ST[i].r) || "미확인"))));
+    list.forEach(([i, e]) => t.append(row([i],
+      h("td", {}, storeLink(i)), h("td", {class: "num"}, shown(ST[i], k, e)),
+      h("td", {class: "num"}, qf(e[3])), h("td", {class: "muted"}, regionName(ST[i].r) || "미확인"))));
     return h("div", {class: "scroll"}, t);
   };
   const landSellers = sellers(it), landBuyers = buyers(it);
@@ -1396,6 +1421,7 @@ const TABS = [["routeSec", "경로"], ["storeSec", "무역소"], ["itemSec", "�
 function setPanelOpen(open) {
   $("app").classList.toggle("closed", !open);
   $("sideT").setAttribute("aria-expanded", open);
+  if (st.priceHoverView) showPriceHoverPosition();
   st.hover = null;
   drawHover();
 }

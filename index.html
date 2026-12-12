@@ -737,7 +737,7 @@ function drawStoreLabels() {
 
   const primary = [st.pinHover, st.sel];
   if ($("holdSec").hidden) primary.push(+$("rFrom").value, +$("rTo").value);
-  const route = st.hover || ($("holdSec").hidden ? st.line : st.holdSelected || st.holdPlan?.path) || [];
+  const route = st.hover || ($("holdSec").hidden ? st.line : st.holdSelected || visibleHoldPlan()?.path) || [];
   const detailed = vb.w <= 1500 && K <= 2.5;
   const nearby = detailed ? LOC.slice().sort((a, b) => (ST[a].t === "s") - (ST[b].t === "s")) : [];
   const order = new Set([...primary, ...route, ...nearby]);
@@ -1268,10 +1268,15 @@ function planHoldSale(have, rows, from, distance) {
   return {from, ordered, path: [from, ...ordered.map(r => r.i).filter(i => i !== from)], total, length, left};
 }
 
+function visibleHoldPlan() {
+  if (st.showBestHoldRoute && st.bestHoldPlan) return st.bestHoldPlan;
+  return st.holdPlan;
+}
+
 function drawHoldRoute(svg, visible) {
   let group = $("holdRouteMap");
-  const plan = visible && !st.hover && !st.holdSelected && st.holdPlan?.ordered.length ? st.holdPlan : null;
-  if (!plan) {
+  const plan = visible && !st.hover && !st.holdSelected ? visibleHoldPlan() : null;
+  if (!plan?.ordered.length) {
     if (group) group.setAttribute("hidden", "");
     return;
   }
@@ -1336,6 +1341,9 @@ function renderHoldPlan(have, rows, from) {
     h("p", {class: "sub"}, stop.list.map(x => IT[x.it][1] + " " + fmt(x.n) + "개 × " + fmt(x.p)).join(" · ")),
     h("b", {class: "pos"}, fmt(stop.total))));
   const focusRoute = () => {
+    st.showBestHoldRoute = false;
+    const toggle = $("holdBestRouteToggle");
+    if (toggle) toggle.checked = false;
     st.holdSelected = null;
     st.hover = null;
     fitHoldRoute(plan.path);
@@ -1378,30 +1386,56 @@ function bestHoldBuyers(rows) {
   return best;
 }
 
-function renderHoldBest(have, rows) {
+function planBestHoldRoute(from, best) {
+  if (from < 0) return null;
+  const ranked = [...best.values()].filter(top => Number.isFinite(top.distance))
+    .sort((a, b) => a.distance - b.distance);
+  const ordered = [...new Set(ranked.map(top => top.i))].map(i => ({i}));
+  return ordered.length ? {from, ordered, path: [from, ...ordered.map(({i}) => i).filter(i => i !== from)]} : null;
+}
+
+function renderHoldBest(have, rows, from) {
   const panel = $("holdBest");
+  const best = bestHoldBuyers(rows);
+  const plan = st.bestHoldPlan = planBestHoldRoute(from, best);
   panel.hidden = !have.length;
   if (!have.length) { panel.replaceChildren(); return; }
-
-  const best = bestHoldBuyers(rows);
+  const toggle = h("input", {id: "holdBestRouteToggle", type: "checkbox"});
+  toggle.disabled = !plan;
+  toggle.checked = Boolean(plan && st.showBestHoldRoute);
+  toggle.addEventListener("change", () => {
+    st.showBestHoldRoute = toggle.checked;
+    st.holdSelected = null;
+    st.hover = null;
+    if (toggle.checked) fitHoldRoute(plan.path);
+    drawHover();
+  });
   const table = h("table", {}, h("tr", {}, h("th", {}, "품목"), h("th", {}, "최고가 매입처"),
     h("th", {class: "num"}, "예상 단가"), h("th", {class: "num"}, "판매 가능 / 보유"),
-    h("th", {class: "num"}, "예상 판매액")));
-  for (const [it, qty] of have) {
+    h("th", {class: "num"}, "예상 판매액"),
+    from >= 0 ? h("th", {class: "num"}, "현재 위치에서") : null));
+  const items = from < 0 ? have : have.slice().sort(([a], [b]) =>
+    (best.get(a)?.distance ?? Infinity) - (best.get(b)?.distance ?? Infinity) || 0);
+  for (const [it, qty] of items) {
     const name = h("td", {}, IT[it][1]);
     const top = best.get(it);
     if (!top) {
       table.append(h("tr", {}, name, h("td", {class: "muted"}, "매입처 미확인"),
         h("td", {class: "num"}, "–"), h("td", {class: "num"}, "0 / " + fmt(qty)),
-        h("td", {class: "num"}, "–")));
+        h("td", {class: "num"}, "–"), from >= 0 ? h("td", {class: "num"}, "–") : null));
       continue;
     }
-    const {i, sale} = top;
+    const {i, sale, distance} = top;
     table.append(row([i], name, h("td", {}, storeLink(i)),
       h("td", {class: "num pos"}, fmt(sale.p)), h("td", {class: "num"}, fmt(sale.n) + " / " + fmt(qty)),
-      h("td", {class: "num"}, fmt(sale.p * sale.n))));
+      h("td", {class: "num"}, fmt(sale.p * sale.n)),
+      from >= 0 ? h("td", {class: "num"}, Number.isFinite(distance) ? km(distance) : "미확인") : null));
   }
   panel.replaceChildren(h("h3", {}, "품목별 최고가 매입처"),
+    h("div", {class: "bar"}, h("label", {}, toggle, " 가까운 순으로 지도에 경로 표시")),
+    h("p", {class: "sub"}, from < 0 ? "현재 위치를 선택하면 경로를 표시할 수 있습니다."
+      : !plan ? "지도 위치가 확인된 매입처가 없습니다."
+      : "현재 위치에서 각 매입처까지의 거리순입니다. 위치 미확인 매입처는 목록에서 확인할 수 있습니다."),
     h("p", {class: "sub"}, "개당 매입가 기준입니다. 판매액은 매입 한도 내에서 계산합니다."),
     h("div", {class: "scroll"}, table));
 }
@@ -1414,7 +1448,7 @@ function renderHold() {
   const have = Object.entries(sum).map(([it, q]) => [+it, q]);
   $("holdSingleTitle").hidden = !have.length;
   if (!have.length) {
-    renderHoldBest(have, []);
+    renderHoldBest(have, [], from);
     renderHoldPlan(have, [], from);
     if (!$("holdSec").hidden) drawHover();
     return;
@@ -1424,10 +1458,10 @@ function renderHold() {
     const list = []; let total = 0;
     for (const [it, q] of have) { const e = entry(s, "b", it); if (!e) continue; const n = Math.min(q, e[3]), p = val(s, "b", e); if (!(n > 0 && p > 0 && Number.isFinite(p))) continue; list.push({it, n, q, p, e}); total += n * p; }
     if (!list.length) return;
-    const d = from < 0 ? null : dist(ST[from], s);
+    const d = from < 0 ? null : from === i ? 0 : dist(ST[from], s);
     rows.push({i, list, total, d, perkm: d == null ? null : total / Math.max(d / 1000, 0.2)});
   });
-  renderHoldBest(have, rows);
+  renderHoldBest(have, rows, from);
   renderHoldPlan(have, rows, from);
   if (!$("holdSec").hidden) drawHover();
   rows.sort((a, b) => b.total - a.total);
@@ -1741,7 +1775,8 @@ IT.map((x, i) => [x[1], i]).sort((a, b) => a[0].localeCompare(b[0], "ko")).forEa
 $("holdFrom").append(new Option("선택 안 함", -1)); LAND_STORES.forEach(i => $("holdFrom").append(new Option(label(i), i)));
 $("holdFrom").addEventListener("change", () => {
   renderHold();
-  if (st.holdPlan?.ordered.length) fitHoldRoute(st.holdPlan.path);
+  const plan = visibleHoldPlan();
+  if (plan?.ordered.length) fitHoldRoute(plan.path);
 });
 drawMap(); renderDeals(); renderRoyal(); renderRoutes(); pxCount(); renderHoldRows(); renderHold();
 

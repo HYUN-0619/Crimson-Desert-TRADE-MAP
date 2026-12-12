@@ -132,7 +132,7 @@ td:first-child{white-space:nowrap}
 .card .x{position:absolute;top:6px;right:6px;width:28px;height:28px;padding:0;border:0;background:none;color:var(--ink2)}
 .help summary{font-size:13px;font-weight:500;color:var(--ink2)}
 .help{margin-bottom:10px}
-#holdDetail h3,#holdRoute h3{font-size:14px;margin:14px 0 6px}
+#holdDetail h3,#holdRoute h3,#holdBest h3{font-size:14px;margin:14px 0 6px}
 #holdRoute h4{font-size:13px;margin:12px 0 4px}
 #holdRoute ol{padding-inline-start:24px;margin-block:8px}
 #holdRoute .bar{margin-block:8px}
@@ -239,6 +239,7 @@ ul.notes li+li{margin-top:4px}
           <button id="holdAdd" type="button">품목 추가</button>
           <label>현재 위치 <select id="holdFrom"></select></label>
         </div>
+        <div id="holdBest" hidden></div>
         <div id="holdRoute" hidden></div>
         <h3 id="holdSingleTitle" hidden>한 곳에 팔 때</h3>
         <div class="scroll"><table id="holdTbl"></table></div>
@@ -1362,6 +1363,49 @@ function renderHoldRows() {
       h("button", {type: "button", "aria-label": "이 품목 빼기", onclick: () => { st.hold.splice(n, 1); save(); renderHoldRows(); renderHold(); }}, "빼기"));
   }));
 }
+function bestHoldBuyers(rows) {
+  const best = new Map();
+  for (const {i, d, list} of rows) {
+    const distance = d ?? Infinity;
+    for (const sale of list) {
+      const prev = best.get(sale.it);
+      if (!prev || sale.p > prev.sale.p || (sale.p === prev.sale.p
+          && (sale.n > prev.sale.n || (sale.n === prev.sale.n && distance < prev.distance)))) {
+        best.set(sale.it, {i, sale, distance});
+      }
+    }
+  }
+  return best;
+}
+
+function renderHoldBest(have, rows) {
+  const panel = $("holdBest");
+  panel.hidden = !have.length;
+  if (!have.length) { panel.replaceChildren(); return; }
+
+  const best = bestHoldBuyers(rows);
+  const table = h("table", {}, h("tr", {}, h("th", {}, "품목"), h("th", {}, "최고가 매입처"),
+    h("th", {class: "num"}, "예상 단가"), h("th", {class: "num"}, "판매 가능 / 보유"),
+    h("th", {class: "num"}, "예상 판매액")));
+  for (const [it, qty] of have) {
+    const name = h("td", {}, IT[it][1]);
+    const top = best.get(it);
+    if (!top) {
+      table.append(h("tr", {}, name, h("td", {class: "muted"}, "매입처 미확인"),
+        h("td", {class: "num"}, "–"), h("td", {class: "num"}, "0 / " + fmt(qty)),
+        h("td", {class: "num"}, "–")));
+      continue;
+    }
+    const {i, sale} = top;
+    table.append(row([i], name, h("td", {}, storeLink(i)),
+      h("td", {class: "num pos"}, fmt(sale.p)), h("td", {class: "num"}, fmt(sale.n) + " / " + fmt(qty)),
+      h("td", {class: "num"}, fmt(sale.p * sale.n))));
+  }
+  panel.replaceChildren(h("h3", {}, "품목별 최고가 매입처"),
+    h("p", {class: "sub"}, "개당 매입가 기준입니다. 판매액은 매입 한도 내에서 계산합니다."),
+    h("div", {class: "scroll"}, table));
+}
+
 function renderHold() {
   const t = $("holdTbl"), from = +$("holdFrom").value; $("holdDetail").replaceChildren(); t.replaceChildren();
   st.holdSelected = null;
@@ -1370,6 +1414,7 @@ function renderHold() {
   const have = Object.entries(sum).map(([it, q]) => [+it, q]);
   $("holdSingleTitle").hidden = !have.length;
   if (!have.length) {
+    renderHoldBest(have, []);
     renderHoldPlan(have, [], from);
     if (!$("holdSec").hidden) drawHover();
     return;
@@ -1382,6 +1427,7 @@ function renderHold() {
     const d = from < 0 ? null : dist(ST[from], s);
     rows.push({i, list, total, d, perkm: d == null ? null : total / Math.max(d / 1000, 0.2)});
   });
+  renderHoldBest(have, rows);
   renderHoldPlan(have, rows, from);
   if (!$("holdSec").hidden) drawHover();
   rows.sort((a, b) => b.total - a.total);
